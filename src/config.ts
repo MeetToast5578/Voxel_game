@@ -147,8 +147,14 @@ export const SIM_HZ = 20;
 /** How fast fluids spread, one cell per (cell size / speed) seconds. */
 export const WATER_FLOW_M_S = 3;
 export const LAVA_FLOW_M_S = 0.5;
-/** Seconds a sand or gravel cell waits before dropping one cell. */
+/** Seconds loose sand or gravel waits before it lets go. */
 export const FALL_DELAY_S = 0.05;
+/** Most falling blocks at once (the rest of a bigger collapse waits its turn), and the drag of water on one (per second). */
+export const FALLING_CAP = 256, FALLING_WATER_DRAG = 5;
+/** A falling block hurts above this speed (m/s), by this much per m/s over it, and each body at most this often (s). */
+export const FALLING_HIT_SPEED_M_S = 4, FALLING_HIT_PER_M_S = 0.5, FALLING_HIT_REST_S = 0.5;
+/** How long a landed block is still drawn, while the terrain's mesh catches up. */
+export const FALLING_SHOW_S = 0.25;
 /** Random updates per loaded chunk per simulation tick (grass, leaves), within the simulation distance. */
 export const RANDOM_TICKS_PER_CHUNK = 3;
 /** Chance a random tick on open lit grass grows a plant on it (tall grass or a flower). */

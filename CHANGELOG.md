@@ -14,6 +14,8 @@ Physics: water you can dive in and climb out of, and bodies that behave. The ful
 - **Falls:** a puddle no longer saves you; water must be deep enough to slow you down. Creatures are hurt by falls too
   (not pets, bosses, or those that fly, hop or climb).
 - **Momentum:** a jump carries on when you let go of the keys, ice is slippery, and bites and arrows throw you back.
+- **Sand and gravel** fall as smooth moving blocks that speed up on the way down. A whole column comes down together,
+  splashes and sinks in water, hurts what it lands on, and keeps falling after a save and reload.
 - **Creatures** push apart instead of standing in each other, drift with currents and climb out of water.
 - **Dropped items** float or sink by weight and drift downstream. Arrows hit the real shape of slabs and doors and are
   stopped by water. Bits of broken blocks land on the ground.

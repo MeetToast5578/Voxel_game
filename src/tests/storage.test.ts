@@ -123,6 +123,7 @@ describe('saver', () => {
 
   it('validates meta records', () => {
     expect(parseMeta(meta())).toEqual(meta());
+    expect(parseMeta({ ...meta(), falling: [["sand", 1, 5.5, 1, -3]] })!.falling).toEqual([["sand", 1, 5.5, 1, -3]]);
     expect(parseMeta({ ...meta(), version: 3 })).toBeNull();
     expect(parseMeta({ ...meta(), version: SAVE_VERSION + 1 })).toBeNull();
     expect(parseMeta({ ...meta(), player: { x: 'a' } })).toBeNull();

@@ -1,5 +1,5 @@
 import {
-  BLOCK_SIZE_M, CHUNK_SIZE, FALL_DELAY_S, GRASS_MIN_LIGHT, LAVA_FLOW_M_S, LEAF_REACH_M, MAX_TICKS_PER_STEP,
+  BLOCK_SIZE_M, CHUNK_SIZE, FALLING_CAP, FALL_DELAY_S, GRASS_MIN_LIGHT, LAVA_FLOW_M_S, LEAF_REACH_M, MAX_TICKS_PER_STEP,
   REGROW_CHANCE, CROP_GROW_CHANCE, ICE_FREEZE_CHANCE, ICE_THAW_CHANCE, SAPLING_GROW_CHANCE, RANDOM_TICKS_PER_CHUNK, SIM_HZ, SIM_RADIUS_CHUNKS, SNOW_MELT_CHANCE,
   SNOW_SETTLE_CHANCE, WATER_FLOW_M_S, WEATHER_TICKS_PER_COLUMN, cells, FIRE_AGES, FIRE_SPREAD_CHANCE, FIRE_TICK_S
 } from '../config';
@@ -9,6 +9,7 @@ import { mulberry32 } from '../core/random';
 import { AIR, BLOCKS, FLUID_LEVELS, OPAQUE, SAPLING_SPECIES, SNOW_LAYERS, SOLID } from '../engine/blocks';
 import { treeCells, unpackTreeCell } from '../worldgen/trees';
 import type { World } from '../engine/world';
+import { FallingBlocks } from './falling';
 import { TickKind, TickScheduler } from './ticks';
 import { climateTemperature, type Precipitation } from './weather';
 
@@ -69,6 +70,8 @@ const naturalLeaf = (s: number) => isLeaf(s) && (s - LEAVES) % 2 === 0;
 const LILY = S('lily_pad'), OBSIDIAN = S('obsidian'), COBBLE = S('cobblestone'), ICE = S('ice'), SNOW = S('snow');
 /** Cells fluids wash away: air, plants and thin layers (not snow, which is solid). */
 const REPLACEABLE = new Uint8Array(BLOCKS.stateCount);
+/** Whether falling sand can enter a cell: air, plants, thin layers and fluids. */
+const looseEnters = (s: number) => REPLACEABLE[s] === 1 || fluidOf(s) !== null;
 /** Cells that pop off without a solid cell below. */
 const NEEDS_SUPPORT = new Uint8Array(BLOCKS.stateCount);
 for (const t of BLOCKS.types) {
@@ -106,6 +109,8 @@ const DX = [1, -1, 0, 0, 0, 0], DY = [0, 0, 1, -1, 0, 0], DZ = [0, 0, 0, 0, 1, -
  */
 export class Simulation {
   readonly ticks = new TickScheduler();
+  /** Sand and gravel in the air; the game moves them every tick of its own, for smooth motion. */
+  readonly falling: FallingBlocks;
   /** What is falling near the player and the season's temperature offset; snow settles and ice forms from it. */
   weather: { precipitation: Precipitation; seasonC: number } | null = null;
   private readonly rand: () => number;
@@ -117,6 +122,7 @@ export class Simulation {
 
   constructor(private readonly world: World, private readonly setBlock: (x: number, y: number, z: number, s: number) => void, seed = 1) {
     this.rand = mulberry32(seed ^ 0x51ed);
+    this.falling = new FallingBlocks(world, setBlock, { enters: looseEnters, isFluid: (s) => fluidOf(s) !== null, falls: (s) => SAND.has(s) });
   }
 
   /**
@@ -347,10 +353,18 @@ export class Simulation {
   private fall(x: number, y: number, z: number): void {
     const s = this.world.get(x, y, z);
     if (!SAND.has(s) || !this.world.isLoaded(x, y - 1, z)) return;
-    const below = this.world.get(x, y - 1, z);
-    if (!REPLACEABLE[below] && !fluidOf(below)) return;
-    this.setBlock(x, y, z, AIR);
-    this.setBlock(x, y - 1, z, s);
+    if (!looseEnters(this.world.get(x, y - 1, z))) return;
+    // Everything loose above it comes down with it, as one column.
+    const column = [s];
+    for (let n = this.world.get(x, y + 1, z); SAND.has(n); n = this.world.get(x, y + column.length, z)) column.push(n);
+    if (this.falling.busy > 0 && this.falling.busy + column.length > FALLING_CAP) {
+      this.ticks.schedule(x, y, z, TickKind.Fall, 2);
+      return;
+    }
+    column.forEach((state, k) => {
+      this.setBlock(x, y + k, z, AIR);
+      this.falling.add(state, x, y + k, z);
+    });
   }
 
   private support(x: number, y: number, z: number): void {

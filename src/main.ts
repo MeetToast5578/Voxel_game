@@ -31,6 +31,7 @@ import { ShapeMobs } from './render/shapeMobs';
 import { CombatOverlay } from './ui/combatOverlay';
 import { HeldItem } from './render/heldItem';
 import { DropMeshes } from './render/dropMeshes';
+import type { FallingBlock } from './sim/falling';
 import { BoatMesh } from './render/boatMesh';
 import { FrameGraph } from './ui/frameGraph';
 import { mulberry32 } from './core/random';
@@ -234,6 +235,7 @@ streamer.onUnload = (c) => {
   simulation.parkGrowth(c);
 };
 simulation.loadGrowth(saver.worldMeta.growth);
+simulation.falling.load(saver.worldMeta.falling);
 
 const saved = saver.worldMeta.player;
 const usePosition = params.has('x') || !existed;
@@ -326,6 +328,28 @@ renderer.scene.add(rope);
 /** The boat turns to where it is going, not where the rider looks. */
 let boatYaw = 0;
 const dropMeshes = new DropMeshes(renderer.scene, renderer.uniforms.tiles!.value as ConstructorParameters<typeof DropMeshes>[1], renderer.uniforms);
+const fallingMeshes = new DropMeshes(renderer.scene, renderer.uniforms.tiles!.value as ConstructorParameters<typeof DropMeshes>[1], renderer.uniforms, true);
+/** One landing or splash sounds per tick, however many blocks come down. */
+let fallHeard = false;
+simulation.falling.onEvent = (kind, f, speed) => {
+  const near = 1 - Math.hypot(f.x - player.body.x, f.y - player.body.y, f.z - player.body.z) * BLOCK_SIZE_M / 24;
+  if (near <= 0) return;
+  if (kind === 'splash') effects.burst('splash', f.x + 0.5, f.y + 0.5, f.z + 0.5, 1.5);
+  else if (speed > 5) play.particles.burst(f.state, f.x + 0.5, f.y + 0.4, f.z + 0.5, 2);
+  if (fallHeard) return;
+  fallHeard = true;
+  if (kind === 'splash') sounds.play('splash', near * 0.7);
+  else sounds.play('step', near * Math.min(3, 1 + speed / 8), 0.7 * materialPitch(f.state));
+};
+simulation.falling.onStrike = (body, damage, f) => {
+  if (body === player.body) {
+    play.survival.hurt(play.protect(damage), `was hit by falling ${BLOCKS.type(f.state).name.toLowerCase()}`);
+    return;
+  }
+  const c = creatures.list.find((o) => o.body === body);
+  if (c) creatures.damage(c, damage, f.x + 0.5, f.z + 0.5, 0.3);
+};
+simulation.falling.onLost = (f) => play.drops.spawn({ state: f.state, count: 1 }, f.x + 0.5, f.y, f.z + 0.5);
 play.seed = seed;
 if (saver.worldMeta.play) play.load(saver.worldMeta.play);
 else if (play.mode === 'creative') play.creativeHotbar();
@@ -344,7 +368,7 @@ function save(): Promise<void> {
   const b = player.body;
   savingNote.style.opacity = '1';
   return saver.save(world, {
-    dayTime: env.clock.dayTime, yearTime: env.clock.yearTime, play: play.save(), creatures: creatures.save(), ticks: simulation.ticks.save(), simTick: simulation.ticks.now, growth: simulation.saveGrowth(), atlas: minimap.atlas.save(), player: { x: b.x, y: b.y, z: b.z, yaw: player.yaw, pitch: player.pitch, flying: player.flying },
+    dayTime: env.clock.dayTime, yearTime: env.clock.yearTime, play: play.save(), creatures: creatures.save(), ticks: simulation.ticks.save(), simTick: simulation.ticks.now, growth: simulation.saveGrowth(), falling: simulation.falling.save(), atlas: minimap.atlas.save(), player: { x: b.x, y: b.y, z: b.z, yaw: player.yaw, pitch: player.pitch, flying: player.flying },
   }).catch((err) => console.error('Saving failed:', err)).finally(() => (savingNote.style.opacity = '0'));
 }
 setInterval(() => void save(), AUTOSAVE_S * 1000);
@@ -451,6 +475,8 @@ function update(dt: number): void {
     play.particles.burst(BLOCKS.state('snow'), player.body.x - 0.5, player.body.y - 0.6, player.body.z - 0.5, 10);
     sounds.play('place', 0.4);
   }
+  fallHeard = false;
+  simulation.falling.update(dt, [...creatures.list.map((c) => c.body), ...(play.mode === 'survival' && !play.survival.dead ? [player.body] : [])]);
   play.tickFurnaces(dt);
   play.tickCampfires(dt);
   play.tickProjectiles(dt, boxAt, player, waterLevel);
@@ -938,6 +964,12 @@ const loop = new FixedStepLoop(1 / 60, 0.25, timedUpdate, (alpha, frameDt) => {
   }
   boatMesh.update(player.boating, player.body.x, player.body.y, player.body.z, boatYaw, lightAt(player.body.x, player.body.y + 0.5, player.body.z));
   dropMeshes.update(drawn, now / 1000, (d) => lightAt(d.body.x, d.body.y + d.body.height / 2, d.body.z));
+  fallingMeshes.update(simulation.falling.list.filter((f) => !f.held).slice(0, DROP_CAP).map((f) => ({ stack: { state: f.state, count: 1 }, age: 0, wait: 0, f,
+    body: { x: f.x + 0.5, y: f.y, z: f.z + 0.5, vx: 0, vy: 0, vz: 0, halfWidth: 0.5, height: 1, onGround: false } })), 0, (d) => {
+    // Once landed its cell is a dark solid block: it keeps the light it came down in.
+    const { f } = d as typeof d & { f: FallingBlock };
+    return f.rest ? f.light : (f.light = lightAt(f.x, f.y + 0.5, f.z));
+  });
   cull();
   const cam = renderer.camera.position;
   const sample = env.sample;

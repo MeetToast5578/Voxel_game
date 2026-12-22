@@ -22,7 +22,7 @@ function setup(fill?: (x: number, y: number, z: number) => number) {
     if (world.set(x, y, z, s)) sim.onCellChanged(x, y, z, previous);
   };
   sim = new Simulation(world, setBlock, 1);
-  const run = (steps: number) => { for (let i = 0; i < steps; i++) sim.step(0, 0); };
+  const run = (steps: number) => { for (let i = 0; i < steps; i++) { sim.step(0, 0); sim.falling.update(1 / 20); } };
   return { world, sim, setBlock, run };
 }
 
