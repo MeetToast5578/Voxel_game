@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { textureVariantSetup } from './textureVariants';
 import type { RenderLayer } from '../engine/blocks';
 import { tileIndex } from './tilePixels';
+import { WATER_REFLECTION } from './waterReflection';
 
 const VERTEX = /* glsl */ `
 in uvec2 data;
@@ -23,9 +24,11 @@ out vec3 vWorldPosition;
 flat out float vVariationStart;
 flat out float vAnimationStart;
 flat out float vAnimationRate;
+flat out float vTop;
+flat out float vLeaf;
 
 const float SHADE[8] = float[8](0.6, 0.6, 1.0, 0.5, 0.8, 0.8, 0.85, 0.85);
-const float AO[4] = float[4](0.45, 0.65, 0.82, 1.0);
+const float AO[4] = float[4](0.55, 0.72, 0.86, 1.0);
 
 /** The chunk's origin: the translation of this draw's instance matrix (see ChunkMeshes). */
 vec3 chunkOrigin() {
@@ -58,6 +61,8 @@ void main() {
   vLight = vec2(float((w1 >> 10u) & 15u), float((w1 >> 14u) & 15u)) / 15.0;
   vec3 tint = vec3(1.0);
   uint kind = (w1 >> 20u) & 3u;
+  vTop = n == 2u ? 1.0 : 0.0;
+  vLeaf = kind == 2u ? 1.0 : 0.0;
   if (kind != 0u) {
     float hum = float((w1 >> 22u) & 15u) / 15.0;
     float temp = float((w1 >> 26u) & 15u) / 15.0;
@@ -96,6 +101,12 @@ uniform float time;
 uniform vec3 glowPos;
 uniform float glowRadius;
 uniform float nightVision;
+uniform vec3 skyTint;
+uniform vec3 sunDir;
+uniform float hole;
+uniform vec3 cameraPosition;
+flat in float vTop;
+flat in float vLeaf;
 in vec2 vUv;
 in vec3 vWorldPosition;
 flat in float vVariationStart;
@@ -106,7 +117,7 @@ in vec3 vColor;
 in vec2 vLight;
 in float vDepth;
 out vec4 outColor;
-
+${WATER_REFLECTION}
 void main() {
 #ifdef WATER
   // Only the boundary facing the camera's medium contributes. Drawing the far wall and bottom through the
@@ -137,19 +148,36 @@ void main() {
     tex = textureGrad(tiles, vec3(fract(vUv), tile), dFdx(vUv), dFdy(vUv));
   }
 #ifdef CUTOUT
-  if (tex.a < 0.5) discard;
+  if (tex.a < 0.5) {
+    // Hidden faces between leaves are not meshed, so far gaps would sparkle with the sky behind the whole tree: fill
+    // them with shaded leaf there. Close up they stay real gaps.
+    if (vLeaf < 0.5 || vDepth < 14.0) discard;
+    tex.rgb *= 0.55;
+  }
 #endif
-  // Light levels follow a curve (dark falls off quickly); the sky's share is then scaled by daylight.
-  vec2 curved = vLight * vLight;
+  // Light levels follow a curve (the same as lightCurve in lighting.ts); the sky's share is then scaled by daylight.
+  vec2 curved = vLight * (0.35 + 0.65 * vLight);
   // A faint floor so unlit caves still show their shapes.
-  float light = 0.07 + 0.93 * max(curved.x * daylight, curved.y);
+  // Moonlight is cool, dusk is golden and fires are warm.
+  vec3 light = 0.07 + 0.93 * max(curved.x * daylight * skyTint, curved.y * vec3(1.08, 0.94, 0.74));
   // A wisp's glow fades with distance; night vision lifts every shadow.
-  if (glowRadius > 0.0) { float g = clamp(1.0 - distance(vWorldPosition, glowPos) / glowRadius, 0.0, 1.0); light = max(light, 0.85 * g * g); }
-  light = max(light, 0.6 * nightVision);
+  if (glowRadius > 0.0) { float g = clamp(1.0 - distance(vWorldPosition, glowPos) / glowRadius, 0.0, 1.0); light = max(light, vec3(0.85 * g * g)); }
+  light = max(light, vec3(0.6 * nightVision));
   vec3 color = tex.rgb * vColor * light;
+  float alpha = opacity;
+#ifdef WATER
+  if (vTop > 0.5 && waterInside < 0.5) {
+    // Towards the edge of the loaded chunks it turns into the opaque far sea, which is drawn behind it there.
+    float far = smoothstep(hole - 40.0, hole - 4.0, vDepth);
+    color = mix(color, FAR_WATER * light, far);
+    vec4 reflected = waterReflection(vWorldPosition - cameraPosition, tex.gb - vec2(0.38, 0.48), fogColor, sunDir, daylight);
+    color = mix(color, reflected.rgb, reflected.a * curved.x);
+    alpha = mix(opacity, 1.0, max(reflected.a, far));
+  }
+#endif
   // Haze that thickens quickly then levels off, reaching the fog colour exactly at fogFar (same curve as the horizon).
   color = mix(color, fogColor, (1.0 - exp(-3.0 * clamp((vDepth - fogNear) / (fogFar - fogNear), 0.0, 1.0))) / (1.0 - exp(-3.0)));
-  outColor = vec4(color, opacity);
+  outColor = vec4(color, alpha);
 }`;
 
 /**

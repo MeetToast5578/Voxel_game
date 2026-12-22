@@ -63,6 +63,8 @@ function discTexture(draw: (ctx: CanvasRenderingContext2D, size: number) => void
 export class Sky {
   readonly zenith = new THREE.Color();
   readonly horizon = new THREE.Color();
+  /** What the dome shows instead of the sky under ground or water. */
+  readonly closedFog = new THREE.Color(0.02, 0.02, 0.025);
   private readonly dome: THREE.Mesh;
   private readonly domeUniforms: Record<string, THREE.IUniform>;
   private readonly sun: THREE.Sprite;
@@ -75,7 +77,7 @@ export class Sky {
   constructor(scene: THREE.Scene, seed: number) {
     this.domeUniforms = {
       zenith: { value: this.zenith }, horizon: { value: this.horizon }, sunDir: { value: new THREE.Vector3(0, 1, 0) },
-      dusk: { value: 0 }, flash: { value: 0 }, underground: { value: 0 }, caveFog: { value: new THREE.Color(0.02, 0.02, 0.025) },
+      dusk: { value: 0 }, flash: { value: 0 }, underground: { value: 0 }, caveFog: { value: this.closedFog },
     };
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3, vertexShader: DOME_VERTEX, fragmentShader: DOME_FRAGMENT, uniforms: this.domeUniforms,

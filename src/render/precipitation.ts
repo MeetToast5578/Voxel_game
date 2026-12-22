@@ -4,7 +4,7 @@ import { mulberry32 } from '../core/random';
 
 const COUNT = 2000;
 const BOX = toCells(PRECIP_BOX_M);
-const STREAK = 0.5; // cells a raindrop is drawn long
+const STREAK = 0.8; // cells a raindrop is drawn long
 
 /** Falling rain (short streaks) or snow (points) in a box around the camera, only where the sky is open. */
 export class Precipitation {
@@ -54,7 +54,8 @@ export class Precipitation {
       if (this.drops[o + 1]! < -half) this.drops[o + 1]! += BOX;
       // Positions wrap around the camera, so the box never empties as it moves.
       const x = cx + wrap(this.drops[o]! - cx, half), y = cy + this.drops[o + 1]!, z = cz + wrap(this.drops[o + 2]! - cz, half);
-      const hidden = i >= n || y <= skyTop(Math.floor(x), Math.floor(z)) + 1;
+      // Drops right at the eye would fill the screen as big squares.
+      const hidden = i >= n || Math.abs(x - cx) + Math.abs(y - cy) + Math.abs(z - cz) < 3 || y <= skyTop(Math.floor(x), Math.floor(z)) + 1;
       if (kind === 'rain') {
         out.set(hidden ? [0, -1e6, 0, 0, -1e6, 0] : [x, y, z, x, y + STREAK, z], i * 6);
       } else {

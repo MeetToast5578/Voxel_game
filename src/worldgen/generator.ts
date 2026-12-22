@@ -44,6 +44,15 @@ const BOULDER_CHANCE = BOULDER_DENSITY_PER_M2 * B * B;
 const LOG_CHANCE = FALLEN_LOG_DENSITY_PER_M2 * B * B;
 const R = TREE_REACH_CELLS;
 
+/** Average colours of the surface and leaf tiles, for far terrain (water as it looks over a dark bed). */
+const FAR = {
+  water: [4, 78, 96], sand: [233, 195, 144], stone: [109, 107, 109], basalt: [66, 65, 72], gravel: [97, 77, 71], grass: [59, 104, 29],
+} as const;
+const FAR_LEAVES: Partial<Record<TreeSpecies, readonly [number, number, number]>> = {
+  oak: [73, 106, 42], maple: [83, 116, 41], spruce: [36, 79, 65], fir: [31, 87, 40], larch: [109, 153, 53], birch: [105, 149, 40],
+  pine: [78, 98, 58], jungle_giant: [42, 92, 31], mangrove: [34, 95, 25],
+};
+
 /** Generated data of one 16×16 column, shared by every chunk in it. Per-cell arrays are indexed z * 16 + x. */
 export interface ColumnData {
   /** Highest solid terrain cell (not counting trees). */
@@ -401,7 +410,12 @@ export class Generator {
         const floor = BLOCKS.isSolid(out[below]!);
         if (floor && kind === 'mushroom' && h < 0.3) out[idx] = GLOW_MUSHROOM;
         else if (floor && kind === 'crystal' && h < 0.14) out[idx] = CRYSTAL;
-        else if (kind === 'spider' && h < (floor ? 0.1 : 0.035)) out[idx] = COBWEB;
+        else if (kind === 'spider' && h < 0.22) {
+          // Webs span corners: they need rock on two sides at least (looking inside this chunk only).
+          const sides = Number(floor) + Number(ly < N - 1 && BLOCKS.isSolid(out[idx + N * N]!)) + Number(lx > 0 && BLOCKS.isSolid(out[idx - 1]!))
+            + Number(lx < N - 1 && BLOCKS.isSolid(out[idx + 1]!)) + Number(lz > 0 && BLOCKS.isSolid(out[idx - N]!)) + Number(lz < N - 1 && BLOCKS.isSolid(out[idx + N]!));
+          if (sides >= 2) out[idx] = COBWEB;
+        }
       }
     }
   }
@@ -439,36 +453,44 @@ export class Generator {
   }
 
   /**
-   * A coarse sample for far terrain: surface height in cells (the sea surface over water) and an RGB colour for what
-   * covers it. Uses the climate surface only, without the 3D detail, so it costs a few noise lookups.
+   * A coarse sample for far terrain: surface height in cells (the sea surface over water), an RGB colour matching how
+   * the near blocks look there, and its cover: 0 forest, 128 open ground, 255 water. Uses the climate surface only,
+   * without the 3D detail, so it costs a few noise lookups. `spacingM` is how far apart the samples are here.
    */
-  horizonSample(x: number, z: number, out: { height: number; r: number; g: number; b: number }): void {
+  horizonSample(x: number, z: number, spacingM: number, out: { height: number; r: number; g: number; b: number; cover: number }): void {
     const f = this.climate.fields((x + 0.5) * B, (z + 0.5) * B);
     let h = heightMeters(f);
     const amp = detailAmpMeters(f);
-    const set = (r: number, g: number, b: number) => { out.r = r; out.g = g; out.b = b; };
+    const set = (c: readonly [number, number, number], cover = 128) => { [out.r, out.g, out.b] = c; out.cover = cover; };
     const ws = this.rivers.sample((x + 0.5) * B, (z + 0.5) * B, h, this.horizonWater);
-    // Banks next to the channel count as water too, so rivers narrower than the far rings stay unbroken.
-    if ((ws.kind || ws.near > 0.6) && h > SEA_LEVEL_M) {
+    // Where samples are far apart the banks count as water too, so rivers narrower than that stay unbroken.
+    if ((ws.kind || ws.near > 1 - 0.4 * Math.min(1, spacingM / 25)) && h > SEA_LEVEL_M) {
       out.height = (ws.kind ? ws.level : ws.ground - 0.5) / B - 0.15;
-      set(56, 100, 186);
+      set(FAR.water, 255);
       return;
     }
     if (ws.ground < h) h = ws.ground;
     if (h < SEA_LEVEL_M) {
       out.height = SEA_CELL - 0.15;
-      set(48, 90, 180);
+      set(FAR.water, 255);
       return;
     }
     out.height = h / B;
-    const temp = temperatureAt(f, h);
-    const biome = biomeAt(temp, precipitationAt(f, amp), h, amp, f.weirdness);
+    const temp = temperatureAt(f, h), precip = precipitationAt(f, amp);
+    const biome = biomeAt(temp, precip, h, amp, f.weirdness);
     // Coloured by the generated surface, as the chunks there will look on arrival (snow only settles near the player).
-    if (h <= BEACH_TOP_M) set(214, 202, 160);
-    else if (amp >= BARE_ROCK_AMP_M) set(122, 122, 122);
-    else if (biome.surface === 'sand') set(214, 202, 160);
-    else if (biome.surface === 'grass') set(biome.trees && biome.trees !== 'bush' ? 70 : 92, biome.trees && biome.trees !== 'bush' ? 128 : 150, 50);
-    else set(118, 116, 112);
+    if (h <= BEACH_TOP_M) set(FAR.sand);
+    else if (amp >= BARE_ROCK_AMP_M) set(FAR.stone);
+    else if (biome.surface !== 'grass') set(FAR[biome.surface as keyof typeof FAR] ?? FAR.stone);
+    else {
+      const leaf = biome.trees ? FAR_LEAVES[biome.trees] : undefined;
+      // The climate tint of the terrain shader.
+      const warm = quantize((temp - 5) / 25) / 15, wet = quantize(precip / 1000 - 1) / 15;
+      const tint = [[0.82 - 0.1 * wet, 1.12 - 0.27 * wet], [0.92 - 0.02 * wet, 1 + 0.05 * wet], [0.86 - 0.04 * wet, 0.62 + 0.08 * wet]]
+        .map(([cold, hot]) => cold! + (hot! - cold!) * warm);
+      const c = FAR.grass.map((v, k) => (leaf ? v * 0.35 + leaf[k]! * 0.6 : v) * tint[k]!) as [number, number, number];
+      set(c, leaf ? 0 : 128);
+    }
   }
 
   /** Grass, ferns, flowers and mushrooms on a grass cell, weighted by biome. */

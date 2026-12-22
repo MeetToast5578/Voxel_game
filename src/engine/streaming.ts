@@ -364,6 +364,7 @@ export class Streamer {
       const skyTop = this.saves?.skyTop(chunk.cx, chunk.cz) ?? info.skyTop;
       column.surface.set(info.top);
       column.maxTop = info.maxTop;
+      column.minTop = info.minTop;
       column.climate.set(info.climate);
       column.biome.set(info.biome);
       column.water.set(info.water);

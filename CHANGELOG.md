@@ -3,6 +3,24 @@
 The newest version comes first. `npm run check` fails if the version at the top here is not the one in
 `package.json`, so the two are changed together.
 
+## 0.13.0 — 2026-12-22
+
+A visual pass over the whole world, in the Woodland & Ember direction: cool woodland, warm fires.
+
+- **Light:** torches and fires light warmly, dusk is golden and moonlight cool. Shade under trees and torchlit rooms are
+  less black, and nights are easier to read; unlit caves stay dark.
+- **Water** mirrors the sky at shallow angles and glints under the sun. Near water and the far sea now join without a
+  colour edge, and the sun and sky no longer show through deep sea.
+- **Under water** the sky, clouds and rain are hidden by the water, which is teal like its surface.
+- **Clouds** are solid blocks with lit tops and shaded undersides, and take the colour of the evening.
+- **Far terrain** matches the colours of the blocks near you, with tufts, tree crowns and autumn leaves. Rivers there run
+  smoothly instead of in zigzags, and the gap at the edge of the loaded land is closed.
+- **Weather:** it rained about two thirds of the time, often from a blue sky. Now it is wet about a fifth of the time, and
+  rain and snow only fall from a covered sky.
+- **Spider nests:** cobwebs hang in corners of the rock instead of floating in the open, with finer art. This shows in
+  land not explored yet and in chunks nobody changed.
+- Distant leaves no longer sparkle with the sky behind the tree, and rain and snow keep a little away from your eyes.
+
 ## 0.12.5 — 2026-11-11
 
 Music for each place, and the sound of materials (roadmap R9.3, R9.2).

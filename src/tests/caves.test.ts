@@ -27,6 +27,17 @@ describe('cave biomes', () => {
         out.forEach((s, i) => { if (BLOCKS.type(s).key === block && ug.caveBiome(cx * N + (i % N), cz * N + (Math.floor(i / N) % N)) === kind) n++; });
       }
       expect(n, kind).toBeGreaterThan(5);
+      if (block === 'cobweb') {
+        // Webs hang from rock, never in open air.
+        for (let cy = -9; cy <= -3; cy++) {
+          const out = new Uint16Array(CHUNK_VOLUME);
+          if (gen.generate(Math.floor(x / N), cy, Math.floor(z / N), out) >= 0) continue;
+          out.forEach((s, i) => {
+            const near = [i % N > 0 ? i - 1 : -1, i % N < N - 1 ? i + 1 : -1, i % (N * N) >= N ? i - N : -1, i % (N * N) < N * N - N ? i + N : -1, i - N * N, i + N * N];
+            if (BLOCKS.type(s).key === 'cobweb') expect(near.filter((j) => j >= 0 && j < out.length && BLOCKS.isSolid(out[j]!)).length).toBeGreaterThan(1);
+          });
+        }
+      }
     }
   });
 });
