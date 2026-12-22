@@ -269,7 +269,7 @@ All of it stays procedural: no asset files.
 - [x] **11.2 Fittings fall.** Ladders whose wall goes, lanterns with nothing above or below and torches with nothing
   below drop as items.
   **Done when:** a simulation test drops them.
-- [x] **11.3 Boats** (crouching steps out and the boat goes back in the inventory; it is never left in the world). Craft one from planks, put it on water, ride it faster than swimming; break it to take it back.
+- [x] **11.3 Boats** (since 0.14.0 a boat you step out of stays in the world). Craft one from planks, put it on water, ride it faster than swimming; break it to take it back.
   **Done when:** a test rides a boat across water and it stops at the shore.
 - [x] **11.4 The Ember Warden** (wakes while its shrine's ancient chest is unopened; keeps the chest shut within 12 m; drops ember crystals and diamonds; a journal milestone). Each ember shrine has a guardian that wakes when the player comes near: strong, slow,
   fire-proof; it drops something worth the fight.
@@ -288,7 +288,7 @@ All of it stays procedural: no asset files.
   **Done when:** a test burns a wooden hut down and the fire goes out by itself.
 - [x] **12.3 Rivers push.** Done in 0.8.2. Generated rivers carry the player, boats and drops downstream, like flowing water does.
   **Done when:** a physics test drifts a boat down a generated river.
-- [ ] **12.4 Boats stay.** A boat you step out of stays on the water; hitting it takes it back.
+- [x] **12.4 Boats stay.** Done in 0.14.0. A boat you step out of stays on the water; hitting it takes it back.
   **Done when:** a test leaves a boat, walks away, comes back and takes it.
 - [x] **12.5 Catch-up for all growth.** Done in 0.8.2. Saplings, grass and regrowth also catch up while their chunk was unloaded.
   **Done when:** a test unloads a sapling for a day and finds a tree.

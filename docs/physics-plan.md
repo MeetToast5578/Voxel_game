@@ -26,6 +26,7 @@ floaty with 0.6 m blocks.
 | Arrows | Hit the empty half of a slab's cell; ignored water | Hit the real shape; water stops them in a few metres |
 | Block debris | Fell through the floor | Bounces and rests |
 | Sand and gravel | Jumped down one cell at a time at a steady speed, harmlessly | Columns fall together and speed up, splash, hurt what they hit, and survive a save |
+| Boats | Were the player's own body with another speed, and vanished when left | Bodies of their own: buoyancy, a keel, slow turning, cracks from hard hits; left empty they drift and can be boarded again |
 | Fire | A saved fire stopped burning for ever after loading | Goes on burning |
 
 Pets, bosses, and creatures that fly, hop or climb take no fall damage.
@@ -34,10 +35,8 @@ Pets, bosses, and creatures that fly, hop or climb take no fall damage.
 
 1. **Tune by play (S).** Only the owner can judge feel. The numbers to try first: `SWIM_THRUST_M_S2`, `AIR_ACCEL`,
    `ICE_GRIP`, `PLAYER_KNOCK_M_S`.
-2. **Boats with weight (M).** Bobbing, turning with momentum, damage on a hard hit, and an empty boat that stays in the
-   world. *Done when:* a boat left on a river drifts away and can be boarded again.
-3. **Creatures on ice and in lava (S).** They keep full grip on ice and fall through lava as through air.
-4. **Items burn in lava (S, decide).** Realistic, but dying in lava would then destroy the player's things.
+2. **Creatures on ice and in lava (S).** They keep full grip on ice and fall through lava as through air.
+3. **Items burn in lava (S, decide).** Realistic, but dying in lava would then destroy the player's things.
 
 ## Big changes the owner decides
 
@@ -51,4 +50,5 @@ Pets, bosses, and creatures that fly, hop or climb take no fall damage.
 ## How it is checked
 
 `src/tests/swimming.test.ts` (player) and `src/tests/bodies.test.ts` (items, arrows, debris, creatures) and
-`src/tests/falling.test.ts` (sand), next to the older `physics.test.ts`. They cover most of the table; ladders under water and the feel of it all still need a person.
+`src/tests/falling.test.ts` (sand), `src/tests/boats.test.ts`, next to the
+older `physics.test.ts`. They cover most of the table; ladders under water and the feel of it all still need a person.

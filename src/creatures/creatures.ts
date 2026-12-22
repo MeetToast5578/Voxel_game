@@ -7,7 +7,7 @@ import { columnIndex, localIndex, toChunk, toLocal } from '../core/coords';
 import { BLOCKS } from '../engine/blocks';
 import type { World } from '../engine/world';
 import type { BoxAt } from '../game/collision';
-import { moveBody, type Body } from '../game/physics';
+import { moveBody, rayBody, type Body } from '../game/physics';
 import { biomeByIndex } from '../worldgen/biomes';
 import { findPath } from './pathfinding';
 import { SPECIES, SPECIES_BY_KEY, type BossMove, type Species } from './species';
@@ -642,21 +642,8 @@ export class Creatures {
   raycast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, reach: number): { creature: Creature; distance: number } | null {
     let best: { creature: Creature; distance: number } | null = null;
     for (const c of this.list) {
-      const b = c.body;
-      const lo = [b.x - b.halfWidth, b.y, b.z - b.halfWidth], hi = [b.x + b.halfWidth, b.y + b.height, b.z + b.halfWidth];
-      const o = [ox, oy, oz], d = [dx, dy, dz];
-      let near = 0, far = reach;
-      for (let a = 0; a < 3 && near <= far; a++) {
-        if (d[a] === 0) {
-          if (o[a]! < lo[a]! || o[a]! > hi[a]!) far = -1;
-          continue;
-        }
-        let t0 = (lo[a]! - o[a]!) / d[a]!, t1 = (hi[a]! - o[a]!) / d[a]!;
-        if (t0 > t1) [t0, t1] = [t1, t0];
-        near = Math.max(near, t0);
-        far = Math.min(far, t1);
-      }
-      if (near <= far && (!best || near < best.distance)) best = { creature: c, distance: near };
+      const distance = rayBody(c.body, ox, oy, oz, dx, dy, dz, best?.distance ?? reach);
+      if (distance !== null) best = { creature: c, distance };
     }
     return best;
   }

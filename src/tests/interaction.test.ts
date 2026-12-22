@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BLOCKS } from '../engine/blocks';
 import { raycast, TARGET } from '../game/raycast';
-import { submergedFraction } from '../game/player';
+import { submergedFraction } from '../game/physics';
 
 const at = (cells: Record<string, number>) => (x: number, y: number, z: number) => TARGET[cells[`${x},${y},${z}`] ?? 0]!;
 const S = (key: string, v = 0) => BLOCKS.state(key, v);

@@ -1,7 +1,6 @@
 import { ARROW_WATER_DRAG_PER_M, BLOCK_SIZE_M, GRAVITY_M_S2, PROJECTILE_LIFE_S, toCells } from '../config';
 import { solidAt, type BoxAt } from './collision';
-import type { Body } from './physics';
-import type { WaterAt } from './player';
+import type { Body, WaterAt } from './physics';
 
 /** An arrow or bolt in flight, in cells and cells per second. */
 export interface Projectile {

@@ -32,7 +32,7 @@ import { CombatOverlay } from './ui/combatOverlay';
 import { HeldItem } from './render/heldItem';
 import { DropMeshes } from './render/dropMeshes';
 import type { FallingBlock } from './sim/falling';
-import { BoatMesh } from './render/boatMesh';
+import { BoatMeshes } from './render/boatMesh';
 import { FrameGraph } from './ui/frameGraph';
 import { mulberry32 } from './core/random';
 import { Environment } from './sim/environment';
@@ -298,7 +298,7 @@ play.creatures = creatures;
 const creatureMeshes = new ShapeMobs(renderer.scene, renderer.uniforms);
 const effects = new WorldEffects(renderer.scene, renderer.uniforms);
 const decorationMeshes = new DecorationMeshes(renderer.scene, renderer.uniforms);
-const boatMesh = new BoatMesh(renderer.scene, renderer.uniforms);
+const boatMeshes = new BoatMeshes(renderer.scene, renderer.uniforms);
 // Subtitles: a caption for each sound heard, for a few seconds, when the setting is on.
 const subtitles = document.createElement('ul');
 subtitles.id = 'subtitles';
@@ -325,8 +325,6 @@ sounds.onPlay = (name) => { const c = CAPTIONS[name]; if (c) caption(c); };
 const rope = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineBasicMaterial({ color: 0x3a2818 }));
 rope.frustumCulled = false;
 renderer.scene.add(rope);
-/** The boat turns to where it is going, not where the rider looks. */
-let boatYaw = 0;
 const dropMeshes = new DropMeshes(renderer.scene, renderer.uniforms.tiles!.value as ConstructorParameters<typeof DropMeshes>[1], renderer.uniforms);
 const fallingMeshes = new DropMeshes(renderer.scene, renderer.uniforms.tiles!.value as ConstructorParameters<typeof DropMeshes>[1], renderer.uniforms, true);
 /** One landing or splash sounds per tick, however many blocks come down. */
@@ -353,7 +351,7 @@ simulation.falling.onLost = (f) => play.drops.spawn({ state: f.state, count: 1 }
 play.seed = seed;
 if (saver.worldMeta.play) play.load(saver.worldMeta.play);
 else if (play.mode === 'creative') play.creativeHotbar();
-player.boating = play.boating;
+if (!usePosition) play.resumeBoat(player);
 /** Where the player starts: where they first stood, or their bed. */
 let worldSpawn: [number, number, number] | null = null;
 const env = new Environment(seed, Number(params.get('time') ?? saver.worldMeta.dayTime),
@@ -457,6 +455,7 @@ function update(dt: number): void {
   if (active) play.update(dt, input, player);
   if (play.pendingTeleport) {
     const [tx, ty, tz] = play.pendingTeleport;
+    play.leaveBoat(player);
     play.pendingTeleport = null;
     player.hook = null;
     player.body.x = tx; player.body.y = ty; player.body.z = tz;
@@ -480,6 +479,7 @@ function update(dt: number): void {
   play.tickFurnaces(dt);
   play.tickCampfires(dt);
   play.tickProjectiles(dt, boxAt, player, waterLevel);
+  play.tickBoats(dt, player, dropBoxAt, waterLevel, currentAt);
   play.particles.update(dt, boxAt);
   creatures.update(dt, {
     player: player.body, survival: play.mode === 'survival', day: env.atmosphere.sun[1] > -0.05, hostiles: play.hostileShare, boxAt, waterAt, currentAt,
@@ -518,7 +518,7 @@ function update(dt: number): void {
       play.version++;
     }
   }
-  if (player.body.onGround && !player.flying) {
+  if (player.body.onGround && !player.flying && !player.boat) {
     const step = Math.hypot(player.body.x - before.x, player.body.z - before.z);
     walked += step;
     walkedTotal += step * BLOCK_SIZE_M;
@@ -847,7 +847,7 @@ const loop = new FixedStepLoop(1 / 60, 0.25, timedUpdate, (alpha, frameDt) => {
   handleActions();
   streamer.update(player.body.x, player.body.y, player.body.z, now);
   // The view bobs with each step and widens a little while sprinting (unless turned off).
-  const speed = Math.hypot(player.body.vx, player.body.vz), walking = player.body.onGround && !player.flying && speed > 0.5;
+  const speed = Math.hypot(player.body.vx, player.body.vz), walking = player.body.onGround && !player.flying && !player.boat && speed > 0.5;
   // The bob fades in and out with walking rather than snapping back when the player stops.
   bobPhase += speed * frameDt * 1.1;
   bobAmount += ((walking ? 1 : 0) - bobAmount) * Math.min(1, frameDt * 10);
@@ -894,6 +894,7 @@ const loop = new FixedStepLoop(1 / 60, 0.25, timedUpdate, (alpha, frameDt) => {
       const s=hit.creature.species,held=play.held?BLOCKS.type(play.held.state).key:null;
       hint=s.trader?`${s.name} · Right click: Trade`:held&&s.food?.includes(held)?`${s.name} · Right click: Feed`:`${s.name} · Left click: Attack`;
     }
+    if(!player.boat&&play.boatInView(player))hint='Boat · Right click: Get in · Left click: Take';
   }
   interactionHint.hidden=!hint;
   if(interactionHint.textContent!==hint)interactionHint.textContent=hint;
@@ -950,7 +951,6 @@ const loop = new FixedStepLoop(1 / 60, 0.25, timedUpdate, (alpha, frameDt) => {
     body: { x: f.x, y: f.y, z: f.z, vx: 0, vy: 0, vz: 0, halfWidth: f.size / 2, height: f.size, onGround: false } }));
   // Real drops first: when over the cap, arrows and bits are what is left out.
   const drawn = flying.length ? [...play.drops.list, ...flying].slice(0, DROP_CAP) : play.drops.list;
-  if (Math.hypot(player.body.vx, player.body.vz) > 0.5) boatYaw = Math.atan2(-player.body.vx, -player.body.vz);
   // A red moon colours the night sky and the fog with it, fading in and out.
   const redMoon = renderer.sky.redMoon + ((play.event === 'red_night' ? 1 : 0) - renderer.sky.redMoon) * Math.min(1, frameDt * 0.5);
   renderer.sky.redMoon = redMoon;
@@ -962,7 +962,7 @@ const loop = new FixedStepLoop(1 / 60, 0.25, timedUpdate, (alpha, frameDt) => {
     at.setXYZ(1, ...player.hook);
     at.needsUpdate = true;
   }
-  boatMesh.update(player.boating, player.body.x, player.body.y, player.body.z, boatYaw, lightAt(player.body.x, player.body.y + 0.5, player.body.z));
+  boatMeshes.update(play.boats.list, now / 1000, lightAt);
   dropMeshes.update(drawn, now / 1000, (d) => lightAt(d.body.x, d.body.y + d.body.height / 2, d.body.z));
   fallingMeshes.update(simulation.falling.list.filter((f) => !f.held).slice(0, DROP_CAP).map((f) => ({ stack: { state: f.state, count: 1 }, age: 0, wait: 0, f,
     body: { x: f.x + 0.5, y: f.y, z: f.z + 0.5, vx: 0, vy: 0, vz: 0, halfWidth: 0.5, height: 1, onGround: false } })), 0, (d) => {

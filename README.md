@@ -46,8 +46,8 @@ A production build (`npm run build`, then `npm run preview`) can be installed fr
 | W in water | Swim; under water, or looking well down, you swim where you look. Against a bank it climbs out |
 | Shift | Dive; fly down; crouch (stops you walking off edges); climb down a ladder; step out of a boat |
 | Ctrl | Sprint; swim or fly faster |
-| Left click | Break (takes time in survival) or hit a creature |
-| Right click | Place, use (doors, beds, chests, furnaces, crafting tables, campfires), eat, wear armour, fill or empty a bucket, bone meal on crops, till with a hoe, feed animals (they follow their food and breed), cast a fishing rod; hold with a bow to draw, let go to shoot |
+| Left click | Break (takes time in survival), hit a creature, or take back an empty boat |
+| Right click | Place, use (doors, beds, chests, furnaces, crafting tables, campfires), eat, wear armour, fill or empty a bucket, bone meal on crops, till with a hoe, feed animals (they follow their food and breed), put a boat on water or get into one, cast a fishing rod; hold with a bow to draw, let go to shoot |
 | Middle click | Pick the building material you look at; survival selects it from your inventory |
 | 1–9, mouse wheel | Choose a hotbar slot |
 | E | Inventory and crafting |

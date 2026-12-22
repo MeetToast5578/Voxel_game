@@ -3,8 +3,7 @@ import { CURRENT_ACCEL_M_S2, DROP_CAP, DROP_LIFETIME_S, DROP_PICKUP_M, DROP_SIZE
 import { BLOCKS } from '../engine/blocks';
 import type { Inventory, ItemStack } from './inventory';
 import type { BoxAt } from './collision';
-import { moveBody, type Body } from './physics';
-import { submergedFraction, type WaterAt } from './player';
+import { moveBody, submergedFraction, type Body, type WaterAt } from './physics';
 
 const GRAVITY = toCells(GRAVITY_M_S2);
 const HALF = toCells(DROP_SIZE_M) / 2;

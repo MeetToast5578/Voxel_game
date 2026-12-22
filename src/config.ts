@@ -76,7 +76,7 @@ export const CROUCH_FACTOR = 0.3;
 export const CLIMB_SPEED_M_S = 2.4;
 /** Speed of flowing water (m/s): it carries a swimmer along at this pace. Rivers run at a share of it. */
 export const CURRENT_M_S = 2.5;
-/** How hard flowing water pushes a boat, a creature or a dropped item along (m/s²). */
+/** How hard flowing water pushes a creature or a dropped item along (m/s²). */
 export const CURRENT_ACCEL_M_S2 = 6;
 export const SPRINT_SPEED_M_S = 6;
 export const GRAVITY_M_S2 = 28;
@@ -135,8 +135,20 @@ export const CLIMB_OUT_M = 2.2;
 export const CLIMB_OUT_M_S = 3.5;
 /** How fast a current carries someone standing in it, at full depth. */
 export const WADE_DRIFT_M_S = 1.5;
-/** A boat's top speed on water; on land it drags at a tenth of that. */
-export const BOAT_SPEED_M_S = 8;
+/** A boat's top speed on water; on land it drags at this share of that. */
+export const BOAT_SPEED_M_S = 8, BOAT_LAND_SPEED = 0.1;
+/** The hull in cells: half its width, its height, and how high its floor lies over its underside. */
+export const BOAT_HALF_WIDTH = 0.7, BOAT_HEIGHT = 0.6, BOAT_FLOOR = 0.4;
+/** Empty it floats high; with a rider it sits deeper. The floor stays over the water. */
+export const BOAT_DENSITY = 300, BOAT_LOADED_DENSITY = 500;
+/** How fast a boat takes on speed and loses it along the keel, and how fast it loses it across the keel (per second). */
+export const BOAT_GLIDE = 0.6, BOAT_KEEL = 3;
+/** How briskly the bow comes round: at most half this many radians per second. */
+export const BOAT_TURN = 2.5;
+/** A hit above this speed (m/s) cracks the hull, by this share of it per m/s over. */
+export const BOAT_HIT_SPEED_M_S = 5, BOAT_CRACK_PER_M_S = 0.12;
+/** Most boats in a world. */
+export const BOAT_CAP = 64;
 
 // ---- Saving ----
 export const AUTOSAVE_S = 30;

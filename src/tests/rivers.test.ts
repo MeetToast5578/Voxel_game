@@ -41,10 +41,10 @@ describe('rivers', () => {
     expect(chunks.size).toBeGreaterThan(8);
   }, 120000);
 
-  it('carries a boat downstream along a generated river', async () => {
+  it('carries an empty boat downstream along a generated river, where it can be reached again', async () => {
     const { Rivers } = await import('../worldgen/rivers');
     const { ClimateSampler } = await import('../worldgen/climate');
-    const { Player } = await import('../game/player');
+    const { Boats } = await import('../game/boats');
     const { BLOCK_SIZE_M } = await import('../config');
     const gen = new Generator(1), rivers = new Rivers(1, new ClimateSampler(1));
     // Some wet cell near the start lies in a river's channel and knows which way the river runs.
@@ -56,12 +56,11 @@ describe('rivers', () => {
     // A boat on still water in that current, with no paddling, drifts its way.
     const world = new World();
     for (let cx = -2; cx <= 2; cx++) for (let cz = -2; cz <= 2; cz++) for (let cy = -1; cy <= 0; cy++) world.add(new Chunk(cx, cy, cz, cy < 0 ? BLOCKS.state('water') : 0));
-    const p = new Player(0.5, 0, 0.5);
-    p.boating = true;
-    const idle = { moveX: 0, moveZ: 0, jump: false, sprint: false, descend: false, consume: () => false } as never;
+    const boats = new Boats(), boat = boats.add(0.5, -0.3, 0.5, 0)!;
     const water = (x: number, y: number, z: number) => BLOCKS.type(world.get(x, y, z)).key === 'water';
-    for (let t = 0; t < 4; t += 1 / 60) p.update(1 / 60, idle, () => 0, water, () => false, (x, y, z) => (water(x, y, z) ? [flow![0], 0, flow![1]] : null));
-    expect(p.body.x * flow![0] + p.body.z * flow![1]).toBeGreaterThan(2);
+    for (let t = 0; t < 4; t += 1 / 60) boats.update(1 / 60, () => 0, water, (x, y, z) => (water(x, y, z) ? [flow![0], 0, flow![1]] : null), (x, y, z) => world.isLoaded(x, y, z));
+    expect(boat.body.x * flow![0] + boat.body.z * flow![1]).toBeGreaterThan(2);
+    expect(boats.raycast(boat.body.x, 3, boat.body.z, 0, -1, 0, 5)?.boat).toBe(boat);
   }, 120000);
 
   it('does not depend on the order columns are generated in', () => {

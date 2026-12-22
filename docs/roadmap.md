@@ -166,8 +166,8 @@ Every task also passes `npm run check`, `npm run benchmark -- --assert` and `npm
 
   Lightning, lava and ember arrows can start it.
   **Done when:** a test burns a wooden hut down and the fire goes out by itself.
-- [~] **R4.8 Water and boats (S each)** (12.3, 12.4). 0.8.2: rivers push swimmers and boats; drops do not drift, and
-  boats do not stay yet.
+- [x] **R4.8 Water and boats (S each)** (12.3, 12.4). 0.8.2: rivers push swimmers and boats; 0.14.0: drops drift
+  and boats stay.
   - **Rivers push:** generated rivers carry the player, boats and drops downstream.
   - **Boats stay:** a boat you step out of stays on the water.
 
