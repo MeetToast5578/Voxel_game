@@ -426,7 +426,7 @@ function WorldsSection({ m }: { m: WorldsModel }) {
   );
 }
 
-const CONTROLS = `WASD move · Space jump / swim · Shift down (flying) · Ctrl sprint · F fly (creative) · E inventory ·
+const CONTROLS = `WASD move · Space jump / swim · Shift dive / crouch / fly down · Ctrl sprint · F fly (creative) · E inventory ·
   left mouse break · right mouse place / use / eat · middle mouse pick (creative) · 1–9 or wheel hotbar · Q throw ·
   T skip an hour · +/− view distance · F3 debug text. Creative building: B marks a corner, B again fills the box with
   the held block; G does the same to clear it; Ctrl+Z undo, Ctrl+Y redo.`;

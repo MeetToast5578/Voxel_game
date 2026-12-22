@@ -1,4 +1,5 @@
 import {
+  CROWD_PUSH_M_S2, CURRENT_ACCEL_M_S2, SAFE_FALL_SPEED_M_S, TERMINAL_SPEED_M_S,
   BOSS_SPECIAL_S, BOSS_WINDUP_S, DEPTHS_TOP_M, DIVE_M_S, SLAM_RADIUS_M, WINDUP_S, BREED_COOLDOWN_S, FED_S, FOLLOW_M, GROW_UP_S, ARCHER_AIM_S, ARCHER_FAR_M, ARCHER_NEAR_M, ARCHER_SHOT_S, ATTACK_COOLDOWN_S, ATTACK_REACH_M, BLOCK_SIZE_M, BURN_PER_S, BURN_S, DEPTH_TOUGHNESS_PER_100M, SAFE_LIGHT, CREATURE_CAP, CREATURE_FALL_M, DESPAWN_M, FLEE_M, GRAVITY_M_S2, HOSTILE_CAP, HUNT_M,
   KNOCKBACK_M_S, RUN_FACTOR, SPAWN_INTERVAL_S, SPAWN_MAX_M, SPAWN_MIN_M, STEP_HEIGHT_M, cells, toCells,
 } from '../config';
@@ -74,6 +75,8 @@ export interface CreatureContext {
   playerHolds?: string | null;
   boxAt: BoxAt;
   waterAt: (x: number, y: number, z: number) => boolean;
+  /** Flow of the water in a cell, or null: it carries creatures along. */
+  currentAt?: (x: number, y: number, z: number) => readonly [number, number, number] | null;
 }
 
 const GRAVITY = toCells(GRAVITY_M_S2);
@@ -119,6 +122,7 @@ export class Creatures {
       this.spawn(ctx);
     }
     const p = ctx.player;
+    this.crowd(dt, p);
     for (let i = this.list.length - 1; i >= 0; i--) {
       const c = this.list[i]!;
       const d = Math.hypot(c.body.x - p.x, c.body.z - p.z);
@@ -136,12 +140,30 @@ export class Creatures {
         this.decide(c, ctx);
       }
       this.move(c, dt, ctx);
+      if (c.health <= 0) continue; // a fall, or being stranded, killed it
       this.grow(c, dt);
       if (c.mode !== 'sleep' && this.rand() < dt / 20) this.events.call?.(c, 'call');
       if (this.burn(c, dt, ctx)) {
         this.events.call?.(c, 'death');
         this.die(c);
       }
+    }
+  }
+
+  /** Bodies are not ghosts: creatures that overlap each other or the player push apart, the lighter one more. */
+  private crowd(dt: number, player: Body): void {
+    const all = this.list.filter((c) => c.mode !== 'sleep' && !burrowed(c)
+      && this.world.isLoaded(Math.floor(c.body.x), Math.floor(c.body.y), Math.floor(c.body.z))).map((c) => c.body);
+    const weight = (b: Body) => b.halfWidth * b.halfWidth * b.height;
+    for (let i = 0; i < all.length; i++) for (let k = i + 1; k <= all.length; k++) {
+      const a = all[i]!, b = all[k] ?? player, dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz);
+      if (d >= a.halfWidth + b.halfWidth || a.y >= b.y + b.height || b.y >= a.y + a.height) continue;
+      // Exactly on top of each other: any direction will do.
+      const nx = d > 1e-3 ? dx / d : 1, nz = d > 1e-3 ? dz / d : 0, push = 2 * toCells(CROWD_PUSH_M_S2) * dt, share = weight(b) / (weight(a) + weight(b));
+      a.vx -= nx * push * share;
+      a.vz -= nz * push * share;
+      b.vx += nx * push * (1 - share);
+      b.vz += nz * push * (1 - share);
     }
   }
 
@@ -288,7 +310,7 @@ export class Creatures {
   }
 
   private move(c: Creature, dt: number, ctx: CreatureContext): void {
-    const s = c.species, b = c.body;
+    const s = c.species, b = c.body, impactM_S = -b.vy * BLOCK_SIZE_M;
     if (s.boss && c.mode === 'hunt' && c.target === 'player' && this.bossMove(c, dt, ctx)) return;
     let speed = toCells(s.speedM_S) * (c.phase === 2 ? 1.25 : 1);
     let goal = c.goal;
@@ -333,6 +355,9 @@ export class Creatures {
       goal = this.waypoint(c, { x: goal[0], y: b.y, z: goal[1] }, dt, ctx) ?? goal;
     }
     if (c.mode === 'flee' || c.mode === 'hunt') speed *= RUN_FACTOR;
+    const wet = (up: number) => ctx.waterAt(Math.floor(b.x), Math.floor(b.y + up), Math.floor(b.z));
+    const inWater = wet(b.height * 0.5), paddling = s.medium === 'land' && !s.flies && !b.onGround && wet(0);
+    if (paddling) speed *= 0.6;
     let vx = 0, vz = 0, climbing = false;
     if (goal && c.mode !== 'sleep' && c.mode !== 'idle') {
       const dx = goal[0] - b.x, dz = goal[1] - b.z, len = Math.hypot(dx, dz);
@@ -348,7 +373,8 @@ export class Creatures {
         const wall = ctx.boxAt(ax, fy + STEP, az) !== 0 && ctx.boxAt(ax, fy, az) !== 0;
         // Climbers go up anything in front of their feet, until over the top.
         climbing = !!s.climbs && ctx.boxAt(ax, fy, az) !== 0;
-        const blocked = s.medium === 'land' && !s.flies && ((ctx.waterAt(ax, fy, az) && c.mode !== 'flee') || (ground <= fy - FALL && !s.climbs) || (wall && !s.climbs));
+        // (one already swimming goes on, to get to a bank).
+        const blocked = s.medium === 'land' && !s.flies && !paddling && ((ctx.waterAt(ax, fy, az) && c.mode !== 'flee') || (ground <= fy - FALL && !s.climbs) || (wall && !s.climbs));
         if (blocked) {
           vx = vz = 0;
           c.goal = null;
@@ -380,7 +406,11 @@ export class Creatures {
       b.vx += (vx - b.vx) * Math.min(1, dt * 8);
       b.vz += (vz - b.vz) * Math.min(1, dt * 8);
     }
-    const inWater = ctx.waterAt(Math.floor(b.x), Math.floor(b.y + b.height * 0.5), Math.floor(b.z));
+    const flow = inWater && !s.flies ? ctx.currentAt?.(Math.floor(b.x), Math.floor(b.y + b.height * 0.5), Math.floor(b.z)) : null;
+    if (flow) {
+      b.vx += flow[0] * toCells(CURRENT_ACCEL_M_S2) * dt;
+      b.vz += flow[2] * toCells(CURRENT_ACCEL_M_S2) * dt;
+    }
     if (s.medium === 'water') {
       if (inWater) {
         // Fish swim level, drifting up and down a little.
@@ -410,9 +440,15 @@ export class Creatures {
     } else if (inWater) b.vy += (toCells(1.5) - b.vy) * Math.min(1, dt * 3); // float up and swim
     else if (climbing) b.vy = toCells(2);
     else b.vy -= GRAVITY * dt;
+    b.vy = Math.max(-toCells(TERMINAL_SPEED_M_S), b.vy);
     // Up a step when walking into one.
     const before = b.x + b.z;
-    moveBody(b, dt, ctx.boxAt, s.medium === 'land' ? STEP : 0);
+    const r = moveBody(b, dt, ctx.boxAt, s.medium === 'land' ? STEP : 0);
+    // Falls hurt creatures as they hurt the player; pets, bosses, and what flies, hops or climbs land softly.
+    if (b.onGround && impactM_S > SAFE_FALL_SPEED_M_S && s.medium === 'land' && !s.flies && !s.hops && !s.climbs && !s.boss && !s.guardian && !c.tame)
+      if (this.damage(c, impactM_S - SAFE_FALL_SPEED_M_S, b.x, b.z)) return;
+    // Swimming against a bank: it heaves itself out.
+    if (paddling && (r.hitX || r.hitZ) && (vx !== 0 || vz !== 0)) b.vy = toCells(6);
     if (s.medium === 'land' && !s.hops && !s.flies && (vx !== 0 || vz !== 0) && Math.abs(b.x + b.z - before) < 1e-4 && b.onGround) b.vy = toCells(5.5);
     c.walk += Math.hypot(b.vx, b.vz) * dt * 3;
   }

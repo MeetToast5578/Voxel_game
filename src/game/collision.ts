@@ -34,6 +34,12 @@ for (const t of BLOCKS.types) {
 /** Collision box set of the cell (x, y, z), an index into BOX_SETS; 0 for none. */
 export type BoxAt = (x: number, y: number, z: number) => number;
 
+/** Whether the point (x, y, z) lies inside a collision box: over a slab or beside a door's panel it does not. */
+export function solidAt(boxAt: BoxAt, x: number, y: number, z: number): boolean {
+  const cx = Math.floor(x), cy = Math.floor(y), cz = Math.floor(z), fx = x - cx, fy = y - cy, fz = z - cz;
+  return BOX_SETS[boxAt(cx, cy, cz)]!.some((c) => fx >= c[0] && fx <= c[3] && fy >= c[1] && fy <= c[4] && fz >= c[2] && fz <= c[5]);
+}
+
 /** Collision of a world's cells where a cell not loaded yet counts as solid, so nothing falls into the unloaded void. */
 export const loadedBoxAt = (world: { get(x: number, y: number, z: number): number; isLoaded(x: number, y: number, z: number): boolean }): BoxAt =>
   (x, y, z) => (world.isLoaded(x, y, z) ? COLLISION[world.get(x, y, z)]! : FULL);

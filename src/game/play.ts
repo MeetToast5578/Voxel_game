@@ -11,7 +11,7 @@ import type { Input } from './input';
 import { clickSlot, HOTBAR_SIZE, insertStack, Inventory, moveStack, takeOutput, type ItemStack } from './inventory';
 import { breakSeconds, dropsOf, wearTool } from './mining';
 import { overlapsSolid } from './physics';
-import type { Player } from './player';
+import type { Player, WaterAt } from './player';
 import { raycast, TARGET, type RayHit } from './raycast';
 import { Survival } from './survival';
 import { hash2 } from '../core/random';
@@ -1002,7 +1002,7 @@ export class Play {
   }
 
   /** Flies every arrow and bolt; hits hurt creatures or the player, and the player's arrows that miss can be picked up. */
-  tickProjectiles(dt: number, boxAt: BoxAt, player: Player): void {
+  tickProjectiles(dt: number, boxAt: BoxAt, player: Player, waterAt?: WaterAt): void {
     const creatures = this.creatures;
     // A boomerang turns back after a moment and flies home; caught when it reaches the player.
     for (const p of [...this.projectiles.list]) {
@@ -1013,7 +1013,7 @@ export class Play {
     }
     if (this.boomerangOut && !this.projectiles.list.some((p) => p.item === 'boomerang')) this.boomerangOut = false;
     const hits = this.projectiles.update(dt, boxAt, (fromPlayer) => (fromPlayer ? creatures?.list.map((c) => c.body) ?? []
-      : this.mode === 'survival' && !this.survival.dead ? [player.body] : []));
+      : this.mode === 'survival' && !this.survival.dead ? [player.body] : []), waterAt);
     for (const h of hits) {
       const p = h.p;
       if (p.magic && this.visualEvents.length < 64) this.visualEvents.push({ kind: 'sparks', x: p.x, y: p.y, z: p.z });
@@ -1030,6 +1030,7 @@ export class Play {
         if (p.item === 'ice') this.survival.addEffect('slowed', 4);
         if (p.item === 'stinger' && !this.bonus.antivenom) this.survival.addEffect('poisoned', 5);
         if (p.item === 'ember_crystal' && !this.bonus.fireproof) this.survival.burning = Math.max(this.survival.burning, 4);
+        player.knock(p.vx, p.vz);
         this.survival.hurt(this.protect(p.damage * DIFFICULTY[this.difficulty].damage), `shot by a ${(p.by ?? 'skulker').toLowerCase()}`);
         this.version++;
         continue;
