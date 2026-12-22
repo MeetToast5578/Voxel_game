@@ -43,14 +43,16 @@ export class WeatherModel {
     const seasonC = WEATHER_SEASONAL_AMPLITUDE_C * Math.sin(2 * Math.PI * yearTime);
     const temperature = climateC + seasonC;
     const moisture = Math.max(0, Math.sin(2 * Math.PI * yearTime));
-    const cloudCover = Math.max(0, Math.min(1, -pressure * 0.5 + humidity * 0.4 + moisture * 0.2));
+    const base = Math.max(0, Math.min(1, -pressure * 0.5 + humidity * 0.4 + moisture * 0.2));
     const lift = Math.max(0, -pressure) * 0.6 + Math.max(0, altitudeM / 3000) * 0.3;
-    const amount = Math.max(0, Math.min(1, cloudCover * lift + humidity * 0.2));
+    const amount = Math.max(0, Math.min(1, base * lift + humidity * 0.2));
     let precipitation: Precipitation = 'none';
     if (amount > WEATHER_PRECIP_THRESHOLD) {
       precipitation = temperature <= WEATHER_TEMP_SNOW_C ? 'snow' : temperature >= WEATHER_TEMP_RAIN_C ? 'rain' : 'sleet';
     }
     const storm = pressure < WEATHER_STORM_PRESSURE && humidity > WEATHER_STORM_HUMIDITY && temperature > WEATHER_STORM_TEMP_C;
+    // Rain and snow fall from a covered sky, storms from a dark one.
+    const cloudCover = storm ? Math.max(base, 0.95) : precipitation !== 'none' ? Math.max(base, 0.78) : base;
     return { precipitation, cloudCover, humidity, storm, windSpeed: 3 + Math.max(0, -pressure) * 8, seasonC };
   }
 }

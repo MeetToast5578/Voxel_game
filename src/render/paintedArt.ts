@@ -179,23 +179,23 @@ const ICONS: Readonly<Record<string, Icon>> = {
     '.....dppppdd....',
     '......dddd......',
     '................']],
-  cobweb: [{ w: '#e8e8e8', W: '#ffffff' }, [
-    'w......w......w.',
-    '.w.....w.....w..',
-    '..w....w....w...',
-    '...wwwwWwwww....',
-    '...w.w.w.w.w....',
-    '...w..wWw..w....',
-    'wwwWwwWWWwwWwwww',
-    '...w..wWw..w....',
-    '...w.w.w.w.w....',
-    '...wwwwWwwww....',
-    '..w....w....w...',
-    '.w.....w.....w..',
-    'w......w......w.',
-    '.......w........',
-    '.......w........',
-    '................']],
+  cobweb: [{ w: '#c9ced2', W: '#eef2f4' }, [
+    'w......w.......w',
+    '.w.....w......w.',
+    '..w.wwwwwwww.w..',
+    '...ww..w....ww..',
+    '..w.w..w...w..w.',
+    '..w..wwwwww...w.',
+    '..w..w.w.w.w..w.',
+    'wwwwwwwWwwwwwwww',
+    '..w..w.w.w.w..w.',
+    '..w..wwwwww...w.',
+    '..w.w..w...w..w.',
+    '...ww..w....ww..',
+    '..w.wwwwwwww.w..',
+    '.w.....w......w.',
+    'w......w.......w',
+    'w......w.......w']],
   crystal_shard: [{ p: '#b070f0', P: '#f0d8ff', d: '#6030a0' }, [
     '................',
     '................',
@@ -1019,7 +1019,7 @@ export function paintedPixels(name: string): Uint8ClampedArray | undefined {
     const ch = small(x, y);
     let rgba: number[] | undefined;
     if (ch !== '.') rgba = hex(palette[ch]!);
-    else if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => small(x + dx!, y + dy!) !== '.')) rgba = OUTLINE;
+    else if (name !== 'cobweb' && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => small(x + dx!, y + dy!) !== '.')) rgba = OUTLINE;
     if (!rgba) continue;
     for (let j = 0; j < 4; j++) out.set(rgba, ((y * 2 + (j >> 1)) * SIZE + x * 2 + (j & 1)) * 4);
   }

@@ -76,6 +76,19 @@ describe('weather', () => {
     expect(clear).toBeGreaterThan(0);
   });
 
+  it('rains now and then, and only from a covered sky', () => {
+    let wet = 0, n = 0;
+    for (const seed of [1, 2, 5]) for (let i = 0; i < 2000; i++) {
+      const s = new WeatherModel(seed).sample((i % 20) * 1700, (i % 20) * 900, i / 2000, 15, 20);
+      n++;
+      if (s.precipitation === 'none') continue;
+      wet++;
+      expect(s.cloudCover).toBeGreaterThan(0.7);
+    }
+    expect(wet / n).toBeGreaterThan(0.08);
+    expect(wet / n).toBeLessThan(0.35);
+  });
+
   it('decodes the climate byte back to about the right temperature', () => {
     expect(climateTemperature(15 << 4)).toBeCloseTo(30);
     expect(climateTemperature(0)).toBeCloseTo(-20);

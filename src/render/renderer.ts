@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { CAVE_FOG_M, FOG_START_SHARE, HORIZON_RADIUS_M, NIGHT_DAYLIGHT, UNDERWATER_FOG_M, toCells } from '../config';
+import { CAVE_FOG_M, CHUNK_SIZE, FOG_START_SHARE, HORIZON_RADIUS_M, NIGHT_DAYLIGHT, UNDERWATER_FOG_M, toCells } from '../config';
 import { LAYERS } from '../engine/mesher';
 import { ChunkMeshes } from './chunkMeshes';
 import { Clouds } from './clouds';
 import { Horizon } from './horizon';
+import { skyTint } from './lighting';
 import { Precipitation } from './precipitation';
 import { Sky } from './sky';
 import { terrainMaterial } from './terrainMaterial';
@@ -13,8 +14,10 @@ import { TILE_NAMES, TILE_SIZE, tilePixels } from './tilePixels';
 THREE.ColorManagement.enabled = false;
 
 const CAVE_FOG = new THREE.Color(0.02, 0.02, 0.025);
-const WATER_FOG = new THREE.Color(0.06, 0.16, 0.32);
+const WATER_FOG = new THREE.Color(0.03, 0.27, 0.36);
 const HORIZON_CELLS = toCells(HORIZON_RADIUS_M);
+/** Chunks load whole, around the player's chunk: their edge can be this many cells (a chunk's diagonal, twice) nearer. */
+const HORIZON_OVERLAP = 3 * CHUNK_SIZE;
 
 /** What the atmosphere looks like this frame. */
 export interface Atmosphere {
@@ -71,12 +74,17 @@ export class Renderer {
       glowPos: { value: new THREE.Vector3() },
       glowRadius: { value: 0 },
       nightVision: { value: 0 },
+      // Colour of light from the sky, and the direction to the sun (for glints on water).
+      skyTint: { value: new THREE.Color(1, 1, 1) },
+      sunDir: { value: new THREE.Vector3(0, 1, 0) },
+      // Where the far terrain takes over from the loaded chunks (cells from the camera).
+      hole: { value: 0 },
     };
     this.sky = new Sky(this.scene, seed);
-    this.clouds = new Clouds(this.scene, seed);
+    this.clouds = new Clouds(this.scene, seed, this.uniforms);
     this.precipitation = new Precipitation(this.scene);
     this.chunks = new ChunkMeshes(this.scene, LAYERS.map((layer) => terrainMaterial(layer, this.uniforms, this.renderer.extensions.has('WEBGL_multi_draw'))));
-    this.horizon = new Horizon(this.scene, this.uniforms, viewCells * 0.85);
+    this.horizon = new Horizon(this.scene, this.uniforms, viewCells - HORIZON_OVERLAP);
     this.setViewDistance(viewCells);
     this.resize();
     window.addEventListener('resize', () => this.resize());
@@ -84,9 +92,9 @@ export class Renderer {
 
   setViewDistance(cells: number): void {
     this.viewCells = cells;
-    // The far terrain starts a little inside the loaded chunks, which cover it where they exist.
-    this.horizon.setHole(cells * 0.9);
-    this.horizon.setInner(cells * 0.85);
+    // The far terrain starts just inside the nearest edge the loaded chunks can have, so no gap shows between them.
+    this.horizon.setHole(cells - HORIZON_OVERLAP / 2);
+    this.horizon.setInner(cells - HORIZON_OVERLAP);
   }
 
   /** Daylight, sky, fog and the seasons for this frame. */
@@ -94,8 +102,12 @@ export class Renderer {
     this.uniforms.waterInside!.value = a.underwater ? 1 : 0;
     const day = Math.min(1, Math.max(0, (a.sun[1] + 0.15) / 0.4));
     this.uniforms.daylight!.value = Math.min(1, (NIGHT_DAYLIGHT + (1 - NIGHT_DAYLIGHT) * day) * (1 - 0.35 * a.cloudCover) + a.flash * 0.5);
-    this.sky.update(this.camera, HORIZON_CELLS * 1.1, a.sun, a.moonPhase, a.cloudCover, a.flash, a.starAngle, a.underground);
-    this.clouds.visible = a.underground < 0.5;
+    this.sky.update(this.camera, HORIZON_CELLS * 1.1, a.sun, a.moonPhase, a.cloudCover, a.flash, a.starAngle, a.underwater ? 1 : a.underground);
+    skyTint(a.sun[1], a.cloudCover, this.uniforms.skyTint!.value as THREE.Color);
+    (this.uniforms.sunDir!.value as THREE.Vector3).set(...a.sun);
+    const open = a.underground < 0.5 && !a.underwater;
+    this.clouds.visible = open;
+    this.horizon.follow(this.camera.position, this.uniforms.daylight!.value as number, open);
     // Above ground the fog fades into the sky's horizon colour out to the far terrain; under ground it closes in
     // and turns dark.
     const fog = this.uniforms.fogColor!.value as THREE.Color;
@@ -107,6 +119,8 @@ export class Renderer {
       this.uniforms.fogNear!.value = 0;
       this.uniforms.fogFar!.value = toCells(UNDERWATER_FOG_M);
     }
+    // Under ground or water the sky is hidden by the same fog as everything else.
+    this.sky.closedFog.copy(a.underwater ? fog : CAVE_FOG);
     this.renderer.setClearColor(fog);
     this.uniforms.autumn!.value = a.autumn;
     this.uniforms.summer!.value = a.summer;

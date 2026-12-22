@@ -245,7 +245,7 @@ export const WEATHER_HUMIDITY_WAVELENGTH_M = 3000;
 /** Weather fronts drift east at this speed. */
 export const WEATHER_WIND_SPEED_M_S = 3;
 export const WEATHER_SEASONAL_AMPLITUDE_C = 10;
-export const WEATHER_PRECIP_THRESHOLD = 0.1;
+export const WEATHER_PRECIP_THRESHOLD = 0.16;
 export const WEATHER_TEMP_SNOW_C = -2;
 export const WEATHER_TEMP_RAIN_C = 2;
 export const WEATHER_STORM_PRESSURE = -0.5;
@@ -255,6 +255,7 @@ export const WEATHER_STORM_TEMP_C = 10;
 export const WEATHER_SAMPLE_S = 2;
 export const CLOUD_HEIGHT_M = 100;
 export const CLOUD_TEXEL_M = 12;
+export const CLOUD_THICKNESS_M = 5;
 export const RAIN_SPEED_M_S = 9;
 export const SNOW_SPEED_M_S = 1.5;
 /** Precipitation particles fill a box this wide and tall around the camera. */

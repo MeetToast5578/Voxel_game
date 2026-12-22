@@ -1,4 +1,18 @@
-# Visual review — 2026-11-03, version 0.6.4
+# Visual review — 2026-12-22, version 0.13.0
+
+Reviewed the world from spawn, high up, rivers, deep sea, forest, snow, mountains, a spider nest, under water, dusk, night
+and rain. The changes are listed in `CHANGELOG.md`. How it fits together:
+
+- `src/render/lighting.ts` holds the light curve and the colour of sky light. The terrain shader repeats the curve; keep
+  the two alike, or creatures and items stop matching the ground they stand on.
+- `src/render/waterReflection.ts` is shared by near water and the far sea. Near water turns into the far sea's colour just
+  before the loaded chunks end, so they join without an edge.
+- The far terrain's colours (`FAR` in `src/worldgen/generator.ts`) are averages of the tiles: update them when a tile is
+  repainted.
+- Not changed: creatures and items get the brightness of the light but not its colour, and high rugged mountains still
+  have floating rocks (a change there would leave seams in saved worlds).
+
+# Earlier review — 2026-11-03, version 0.6.4
 
 Reviewed the actual game and rendered fixtures, retaining the Woodland & Ember art direction. This is a consistency
 and usability pass, not a replacement texture pack.

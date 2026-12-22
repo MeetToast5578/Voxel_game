@@ -21,6 +21,7 @@ import { Play, type Mode, CHALLENGES, type ChallengeGoal, materialPitch } from '
 import { Player } from './game/player';
 import { Highlight } from './render/highlight';
 import { Renderer } from './render/renderer';
+import { lightCurve } from './render/lighting';
 import { artUrl, installAeroTheme } from './ui/artAssets';
 import { Creatures } from './creatures/creatures';
 import { WorldEffects, type EffectKind } from './render/worldEffects';
@@ -686,10 +687,11 @@ function cull(): void {
   const visible = visibleChunks(cx, cy, cz, viewChunks + 1, cy - 64, top, (k) => {
     const chunk = world.chunks.get(k);
     if (!chunk) {
-      // Unloaded space is open sky above its column's highest generated cell, and unknown (closed) below it.
+      // Unloaded space is open above its column's highest generated cell (sky) and between a deep sea's surface and
+      // floor, and unknown (closed) below that.
       const [x, y, z] = unpackChunkKey(k);
       const column = world.column(x!, z!);
-      return column && y! * CHUNK_SIZE > column.maxTop ? ALL_CONNECTED : 0;
+      return column && (y! * CHUNK_SIZE > column.maxTop || (y! < 0 && (y! + 1) * CHUNK_SIZE > column.minTop)) ? ALL_CONNECTED : 0;
     }
     if (chunk.uniform) return BLOCKS.isOpaque(chunk.get(0)) ? OPAQUE_UNIFORM : ALL_CONNECTED;
     return streamer.visibility.get(k) ?? ALL_CONNECTED;
@@ -862,12 +864,13 @@ const loop = new FixedStepLoop(1 / 60, 0.25, timedUpdate, (alpha, frameDt) => {
   play.daylight = daylight;
   play.raining = env.falling === 'rain';
   /** Brightness (0..1) of a cell for things drawn outside the terrain. */
+  const moonlit = (renderer.uniforms.skyTint!.value as THREE.Color).g;
   const lightAt = (cx: number, cy: number, cz: number) => {
     const x = Math.floor(cx), y = Math.floor(cy), z = Math.floor(cz);
     const chunk = world.chunkAt(x, y, z);
     if (!chunk) return daylight;
     const i = localIndex(x & 15, y & 15, z & 15), sky = chunk.skyLight(i) / 15, block = chunk.blockLight(i) / 15;
-    return 0.07 + 0.93 * Math.max(sky * sky * daylight, block * block);
+    return 0.07 + 0.93 * Math.max(lightCurve(sky) * daylight * moonlit, lightCurve(block));
   };
   for(const event of play.visualEvents.splice(0))effects.burst(event.kind,event.x,event.y,event.z,.8);
   const wet=player.submerged>.2;
@@ -925,8 +928,8 @@ const loop = new FixedStepLoop(1 / 60, 0.25, timedUpdate, (alpha, frameDt) => {
   const sample = env.sample;
   simulation.weather = sample && { precipitation: sample.precipitation, seasonC: sample.seasonC };
   renderer.clouds.update(cam.x, cam.z, frameDt, sample?.windSpeed ?? 3, env.atmosphere.cloudCover,
-    (renderer.uniforms.daylight!.value as number) * (1 - 0.4 * env.atmosphere.cloudCover));
-  renderer.precipitation.update(cam.x, cam.y, cam.z, frameDt, env.atmosphere.underground > 0.5 ? 'none' : env.falling,
+    daylight * (1 - 0.4 * env.atmosphere.cloudCover));
+  renderer.precipitation.update(cam.x, cam.y, cam.z, frameDt, env.atmosphere.underground > 0.5 || env.atmosphere.underwater ? 'none' : env.falling,
     env.atmosphere.cloudCover, sample?.windSpeed ?? 3, (x, z) => world.column(x >> 4, z >> 4)?.skyTop[((z & 15) << 4) | (x & 15)] ?? -Infinity);
   updateHorizon(cam.x, cam.z);
   renderer.render(now / 1000);

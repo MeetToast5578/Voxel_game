@@ -1,4 +1,4 @@
-import { CHUNK_VOLUME } from '../config';
+import { BLOCK_SIZE_M, CHUNK_VOLUME } from '../config';
 import { chunkLight } from '../engine/light';
 import { buildMesh, padIndex } from '../engine/mesher';
 import { faceConnectivity } from '../engine/visibility';
@@ -38,14 +38,15 @@ self.onmessage = (e: MessageEvent<WorkerRequest>) => {
       post({ type: 'spawn', id: req.id, at: generator!.spawnPoint(req.x, req.z) });
     } else if (req.type === 'horizon') {
       const n = req.radii.length * req.segments;
-      const heights = new Float32Array(n), colors = new Uint8Array(n * 3);
-      const s = { height: 0, r: 0, g: 0, b: 0 };
+      const heights = new Float32Array(n), colors = new Uint8Array(n * 4);
+      const s = { height: 0, r: 0, g: 0, b: 0, cover: 0 };
       for (let ring = 0; ring < req.radii.length; ring++) {
+        const spacingM = ((req.radii[ring]! * Math.PI * 2) / req.segments) * BLOCK_SIZE_M;
         for (let k = 0; k < req.segments; k++) {
           const a = (k / req.segments) * Math.PI * 2, i = ring * req.segments + k;
-          generator!.horizonSample(Math.floor(req.x + Math.cos(a) * req.radii[ring]!), Math.floor(req.z + Math.sin(a) * req.radii[ring]!), s);
+          generator!.horizonSample(Math.floor(req.x + Math.cos(a) * req.radii[ring]!), Math.floor(req.z + Math.sin(a) * req.radii[ring]!), spacingM, s);
           heights[i] = s.height;
-          colors.set([s.r, s.g, s.b], i * 3);
+          colors.set([s.r, s.g, s.b, s.cover], i * 4);
         }
       }
       post({ type: 'horizon', id: req.id, heights, colors }, [heights.buffer, colors.buffer]);

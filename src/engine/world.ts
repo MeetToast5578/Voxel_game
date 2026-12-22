@@ -21,6 +21,8 @@ export class Column {
   readonly water = new Int32Array(CHUNK_AREA);
   /** Highest generated cell of the column (terrain or trees): above it is open sky. */
   maxTop = 0;
+  /** Lowest generated ground cell of the column: open water or sky down to here. */
+  minTop = 0;
 
   constructor(readonly cx: number, readonly cz: number) {
     this.key = columnKey(cx, cz);
