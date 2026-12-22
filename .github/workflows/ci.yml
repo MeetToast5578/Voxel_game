@@ -28,7 +28,8 @@ jobs:
       - run: node scripts/benchmark.mjs --assert
 
   smoke:
-    runs-on: ubuntu-latest
+    # Playwright 1.56 has no browser build for Ubuntu 26.04 (now ubuntu-latest); unpin when Playwright is upgraded.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
