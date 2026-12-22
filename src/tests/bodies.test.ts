@@ -119,6 +119,54 @@ describe('creature bodies', () => {
       expect(c.body.y).toBeGreaterThanOrEqual(bank - 1e-6);
     }
   });
+
+  it('slide on ice: slow to start and slow to stop', () => {
+    const slide = (floor: string) => {
+      const { world, ctx, cs } = setup();
+      for (let x = -20; x < 40; x++) for (let z = -8; z < 8; z++) world.set(x, -1, z, S(floor));
+      const c = cs.add(deer, 0.5, 0, 0.5, 100);
+      const run = (n: number, mode: 'wander' | 'idle') => {
+        const from = c.body.x;
+        for (let i = 0; i < n; i++) { c.mode = mode; c.goal = mode === 'idle' ? null : [35, 0.5]; c.think = 1; cs.update(DT, ctx); }
+        return c.body.x - from;
+      };
+      const start = run(15, 'wander');
+      run(120, 'wander');
+      return { start, stop: run(120, 'idle') };
+    };
+    const ice = slide('ice'), stone = slide('stone');
+    expect(ice.start).toBeLessThan(stone.start * 0.6);
+    expect(ice.stop).toBeGreaterThan(stone.stop * 2);
+  });
+
+  it('float high in lava, wade through it slowly and climb out', () => {
+    const { world, ctx, cs } = setup();
+    for (let x = -8; x < 8; x++) for (let z = -8; z < 8; z++) for (let y = -8; y < 0; y++) world.set(x, y, z, S('lava'));
+    const c = cs.add(deer, 0.5, 6, 0.5, 1e6);
+    for (let i = 0; i < 300; i++) { c.mode = 'idle'; c.think = 1; cs.update(DT, ctx); }
+    expect(c.body.y).toBeGreaterThan(-1);
+    expect(c.body.y).toBeLessThan(-0.2);
+    expect(Math.abs(c.body.vy)).toBeLessThan(0.1);
+    expect(c.burning).toBeGreaterThan(0);
+    const x = c.body.x;
+    for (let i = 0; i < 60; i++) { c.mode = 'wander'; c.goal = [16, 0.5]; c.think = 1; cs.update(DT, ctx); }
+    expect(c.body.x - x).toBeGreaterThan(0.2);
+    expect(c.body.x - x).toBeLessThan((deer.speedM_S / 0.6) * 0.5);
+    for (let i = 0; i < 900 && c.body.x < 10; i++) { c.mode = 'wander'; c.goal = [16, 0.5]; c.think = 1; cs.update(DT, ctx); }
+    expect(c.body.x).toBeGreaterThan(9.9);
+    expect(c.body.y).toBeCloseTo(0, 5);
+  });
+
+  it('that hop swim out of water and lava, where there is nothing to hop from', () => {
+    for (const fluid of ['water', 'lava']) {
+      const { world, ctx, cs } = setup();
+      for (let x = -8; x < 8; x++) for (let z = -8; z < 8; z++) for (let y = -8; y < 0; y++) world.set(x, y, z, S(fluid));
+      const c = cs.add(SPECIES_BY_KEY.get('ember_slime')!, 4.5, -1, 0.5, 100);
+      for (let i = 0; i < 1200 && c.body.x < 10; i++) { c.mode = 'wander'; c.goal = [16, 0.5]; c.think = 1; cs.update(DT, ctx); }
+      expect(c.body.x, fluid).toBeGreaterThan(9.9);
+      expect(c.health, fluid).toBe(100);
+    }
+  });
 });
 
 describe('saved ticks', () => {

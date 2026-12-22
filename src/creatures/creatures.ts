@@ -1,13 +1,14 @@
 import {
+  GROUND_ACCEL, ICE_GRIP, LAVA_DENSITY, LAVA_DRAG, LAVA_LIFT, PLAYER_DENSITY, WATER_BOB_DRAG, WATER_DRAG_PER_M,
   CROWD_PUSH_M_S2, CURRENT_ACCEL_M_S2, SAFE_FALL_SPEED_M_S, TERMINAL_SPEED_M_S,
   BOSS_SPECIAL_S, BOSS_WINDUP_S, DEPTHS_TOP_M, DIVE_M_S, SLAM_RADIUS_M, WINDUP_S, BREED_COOLDOWN_S, FED_S, FOLLOW_M, GROW_UP_S, ARCHER_AIM_S, ARCHER_FAR_M, ARCHER_NEAR_M, ARCHER_SHOT_S, ATTACK_COOLDOWN_S, ATTACK_REACH_M, BLOCK_SIZE_M, BURN_PER_S, BURN_S, DEPTH_TOUGHNESS_PER_100M, SAFE_LIGHT, CREATURE_CAP, CREATURE_FALL_M, DESPAWN_M, FLEE_M, GRAVITY_M_S2, HOSTILE_CAP, HUNT_M,
   KNOCKBACK_M_S, RUN_FACTOR, SPAWN_INTERVAL_S, SPAWN_MAX_M, SPAWN_MIN_M, STEP_HEIGHT_M, cells, toCells,
 } from '../config';
 import { columnIndex, localIndex, toChunk, toLocal } from '../core/coords';
-import { BLOCKS } from '../engine/blocks';
+import { BLOCKS, fluidHeight16 } from '../engine/blocks';
 import type { World } from '../engine/world';
 import type { BoxAt } from '../game/collision';
-import { moveBody, rayBody, type Body } from '../game/physics';
+import { moveBody, rayBody, submergedFraction, type Body } from '../game/physics';
 import { biomeByIndex } from '../worldgen/biomes';
 import { findPath } from './pathfinding';
 import { SPECIES, SPECIES_BY_KEY, type BossMove, type Species } from './species';
@@ -80,6 +81,7 @@ export interface CreatureContext {
 }
 
 const GRAVITY = toCells(GRAVITY_M_S2);
+const ICE = BLOCKS.byName('ice'), LAVAS = [BLOCKS.byName('lava'), BLOCKS.byName('flowing_lava')];
 const STEP = cells(STEP_HEIGHT_M);
 const FALL = cells(CREATURE_FALL_M);
 const THINK_S = 0.25;
@@ -356,8 +358,16 @@ export class Creatures {
     }
     if (c.mode === 'flee' || c.mode === 'hunt') speed *= RUN_FACTOR;
     const wet = (up: number) => ctx.waterAt(Math.floor(b.x), Math.floor(b.y + up), Math.floor(b.z));
-    const inWater = wet(b.height * 0.5), paddling = s.medium === 'land' && !s.flies && !b.onGround && wet(0);
-    if (paddling) speed *= 0.6;
+    const inWater = wet(b.height * 0.5), walks = s.medium === 'land' && !s.flies;
+    const lavaAt = (x: number, y: number, z: number) => {
+      const state = this.world.get(x, y, z);
+      return LAVAS.includes(BLOCKS.type(state)) ? fluidHeight16(state) / 16 : 0;
+    };
+    const molten = walks && lavaAt(Math.floor(b.x), Math.floor(b.y), Math.floor(b.z)) ? submergedFraction(b, lavaAt) : 0;
+    const paddling = walks && !b.onGround && (wet(0) || molten > 0);
+    const icy = walks && b.onGround && BLOCKS.type(this.world.get(Math.floor(b.x), Math.floor(b.y - 0.05), Math.floor(b.z))) === ICE;
+    if (molten > 0) speed *= 0.3;
+    else if (paddling) speed *= 0.6;
     let vx = 0, vz = 0, climbing = false;
     if (goal && c.mode !== 'sleep' && c.mode !== 'idle') {
       const dx = goal[0] - b.x, dz = goal[1] - b.z, len = Math.hypot(dx, dz);
@@ -387,10 +397,10 @@ export class Creatures {
       vx = b.vx;
       vz = b.vz;
     }
-    if (s.hops) {
+    if (s.hops && !paddling) {
       // Sits between hops, then leaps: higher and more often when chasing. In the air it keeps its momentum.
       if (b.onGround) {
-        const stop = Math.max(0, 1 - dt * 14);
+        const stop = Math.max(0, 1 - dt * (icy ? GROUND_ACCEL * ICE_GRIP : 14));
         b.vx *= stop;
         b.vz *= stop;
         c.hop -= dt;
@@ -403,8 +413,10 @@ export class Creatures {
         }
       }
     } else {
-      b.vx += (vx - b.vx) * Math.min(1, dt * 8);
-      b.vz += (vz - b.vz) * Math.min(1, dt * 8);
+      // On ice feet hold as little as the player's do.
+      const grip = Math.min(1, dt * (icy ? GROUND_ACCEL * ICE_GRIP : 8));
+      b.vx += (vx - b.vx) * grip;
+      b.vz += (vz - b.vz) * grip;
     }
     const flow = inWater && !s.flies ? ctx.currentAt?.(Math.floor(b.x), Math.floor(b.y + b.height * 0.5), Math.floor(b.z)) : null;
     if (flow) {
@@ -439,7 +451,11 @@ export class Creatures {
       }
     } else if (inWater) b.vy += (toCells(1.5) - b.vy) * Math.min(1, dt * 3); // float up and swim
     else if (climbing) b.vy = toCells(2);
-    else b.vy -= GRAVITY * dt;
+    else if (molten > 0) {
+      // Lava lifts and slows a creature as it does the player.
+      b.vy += GRAVITY * (Math.min((molten * LAVA_DENSITY) / PLAYER_DENSITY, 1 + LAVA_LIFT) - 1) * dt;
+      b.vy /= 1 + (LAVA_DRAG + (WATER_BOB_DRAG + WATER_DRAG_PER_M * BLOCK_SIZE_M * Math.abs(b.vy)) * molten) * dt;
+    } else b.vy -= GRAVITY * dt;
     b.vy = Math.max(-toCells(TERMINAL_SPEED_M_S), b.vy);
     // Up a step when walking into one.
     const before = b.x + b.z;

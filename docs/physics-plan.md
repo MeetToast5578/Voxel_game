@@ -21,7 +21,7 @@ floaty with 0.6 m blocks.
 | Jumping | Letting go of the keys stopped you in mid-air | Momentum carries on; keys bend it |
 | Ice | Same grip as stone | Slippery |
 | Blows | Threw creatures back but never the player | Bites and arrows throw the player back too |
-| Creatures | No fall damage; stood inside each other; trapped in water | Falls hurt them, bodies push apart, currents carry them, they climb out of water |
+| Creatures | No fall damage; stood inside each other; trapped in water; full grip on ice; fell through lava | Falls hurt them, bodies push apart, currents carry them, they climb out of water, slide on ice and float in lava |
 | Dropped items | Fell through water like air | Float or sink by density and drift downstream |
 | Arrows | Hit the empty half of a slab's cell; ignored water | Hit the real shape; water stops them in a few metres |
 | Block debris | Fell through the floor | Bounces and rests |
@@ -35,8 +35,7 @@ Pets, bosses, and creatures that fly, hop or climb take no fall damage.
 
 1. **Tune by play (S).** Only the owner can judge feel. The numbers to try first: `SWIM_THRUST_M_S2`, `AIR_ACCEL`,
    `ICE_GRIP`, `PLAYER_KNOCK_M_S`.
-2. **Creatures on ice and in lava (S).** They keep full grip on ice and fall through lava as through air.
-3. **Items burn in lava (S, decide).** Realistic, but dying in lava would then destroy the player's things.
+2. **Items burn in lava (S, decide).** Realistic, but dying in lava would then destroy the player's things.
 
 ## Big changes the owner decides
 

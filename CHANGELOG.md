@@ -20,6 +20,7 @@ Physics: water you can dive in and climb out of, and bodies that behave. The ful
   you on the bank if one is near, and the boat stays and drifts with the current. Right-click it to get in, hit it to
   take it back. Ramming a bank at full speed cracks the hull. A boat now needs water two blocks wide.
 - **Creatures** push apart instead of standing in each other, drift with currents and climb out of water.
+  They slide on ice, and float in lava instead of dropping through it. Slimes can swim out of water.
 - **Dropped items** float or sink by weight and drift downstream. Arrows hit the real shape of slabs and doors and are
   stopped by water. Bits of broken blocks land on the ground.
 - Fixed: ladders under water could not be climbed, and a fire stopped burning for ever once a world was reloaded.
