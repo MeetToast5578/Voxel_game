@@ -36,6 +36,7 @@ export class BoatMeshes {
     const material = new THREE.MeshBasicMaterial({ map: this.texture, vertexColors: true }), group = new THREE.Group();
     attachWorldFog(material, this.fog);
     for (const box of this.boxes) group.add(new THREE.Mesh(box, material));
+    for (const part of group.children) part.castShadow = true;
     group.rotation.order = 'YXZ';
     this.scene.add(group);
     return (this.hulls[i] = { group, material });

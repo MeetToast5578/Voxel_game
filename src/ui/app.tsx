@@ -312,10 +312,11 @@ function SettingsSection({ m }: { m: WorldsModel }) {
           <option value="0">Auto</option><option value="1">Full</option><option value="0.85">85%</option><option value="0.7">70%</option><option value="0.5">50%</option>
         </select>
       </label>
+      <label class="check" title="Auto resolution also turns shadows off while frames stay slow"><input type="checkbox" checked={s.shadows} onChange={(e) => set({ shadows: (e.target as HTMLInputElement).checked })} /> Sun and moon shadows</label>
       <label class="check"><input type="checkbox" checked={s.invertY} onChange={(e) => set({ invertY: (e.target as HTMLInputElement).checked })} /> Invert mouse Y</label>
-      <label class="check"><input type="checkbox" checked={s.viewBob} onChange={(e) => set({ viewBob: (e.target as HTMLInputElement).checked })} /> View bob and sprint widening</label>
+      <label class="check"><input type="checkbox" checked={s.viewBob} onChange={(e) => set({ viewBob: (e.target as HTMLInputElement).checked })} /> View bob, landing dip and sprint widening</label>
       <label class="check"><input type="checkbox" checked={s.subtitles} onChange={(e) => set({ subtitles: (e.target as HTMLInputElement).checked })} /> Subtitles for sounds</label>
-      <label class="check"><input type="checkbox" checked={s.reduceMotion} onChange={(e) => set({ reduceMotion: (e.target as HTMLInputElement).checked })} /> Reduce motion (no view kick, softer flashes)</label>
+      <label class="check"><input type="checkbox" checked={s.reduceMotion} onChange={(e) => set({ reduceMotion: (e.target as HTMLInputElement).checked })} /> Reduce motion (no view kick or hit pause, softer flashes)</label>
       <label class="check"><input type="checkbox" checked={s.toggleKeys} onChange={(e) => set({ toggleKeys: (e.target as HTMLInputElement).checked })} /> Sprint and crouch toggle instead of hold</label>
       <label class="check"><input type="checkbox" checked={s.hints} onChange={(e) => set({ hints: (e.target as HTMLInputElement).checked })} /> Show hints</label>
       </fieldset>

@@ -3,6 +3,22 @@
 The newest version comes first. `npm run check` fails if the version at the top here is not the one in
 `package.json`, so the two are changed together.
 
+## 0.15.0 — 2026-12-23
+
+Light and life: the sun and the moon cast shadows, water moves, and blows and landings can be felt.
+
+- **Shadows:** trees, hills, buildings, creatures, boats, dropped items and you cast shadows that turn with the sun, and
+  softer ones by moonlight. Shade is cooler and darker, clouds take the shadows away, and low sun is golden. They can be
+  switched off in the settings, and go off by themselves on a computer that is too slow for them.
+- **Water** has ripples and mirrors the sky more at a flat angle, waterfalls stream downwards, and a low sun lays a path
+  of light over the sea.
+- **Creatures** turn round instead of snapping about, look at you when you are close, blink, and close their eyes to sleep.
+  They stop at lava and fire, and walk round them.
+- **Blows and landings:** a hit jolts the view and a heavy one holds the world for a moment. Knees give on landing, with
+  dust; the view leans a little into a sidestep. The edge of the screen glows red when you are low on health.
+- **Leaves** drift down from trees, many more in autumn.
+- **Empty boats** push and are pushed instead of being walked through.
+
 ## 0.14.0 — 2026-12-22
 
 Physics: water you can dive in and climb out of, and bodies that behave. The full plan is in `docs/physics-plan.md`.

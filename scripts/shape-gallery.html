@@ -12,7 +12,7 @@ keys.forEach((key,row)=>{
   const scene=new THREE.Scene();scene.background=new THREE.Color(row%2?'#6f8f96':'#7d9aa0');
   const ground=new THREE.Mesh(new THREE.CircleGeometry(Math.max(w,h*.6)*2.2,40),new THREE.MeshBasicMaterial({color:0x5d7a52}));ground.rotation.x=-Math.PI/2;scene.add(ground);
   const mobs=new ShapeMobs(scene),v=speed*s.speedM_S/.6;
-  const c={id:1,species:s,body:{x:0,y:0,z:0,vx:v,vy:0,vz:0,halfWidth:w,height:h,onGround:true},yaw:Math.PI*0.9,mode:pose==='rest'?'sleep':pose==='attack'||pose==='wind-up'?'hunt':speed?'wander':'idle',walk:1.1,cooldown:pose==='attack'?1.0:0,windup:pose==='wind-up'?0.2:0,hurt:0};
+  const c={id:1,species:s,body:{x:0,y:0,z:0,vx:v,vy:0,vz:0,halfWidth:w,height:h,onGround:true},yaw:Math.PI*0.9,facing:Math.PI*0.9,gaze:0,gazeUp:0,mode:pose==='rest'?'sleep':pose==='attack'||pose==='wind-up'?'hunt':speed?'wander':'idle',walk:1.1,cooldown:pose==='attack'?1.0:0,windup:pose==='wind-up'?0.2:0,hurt:0};
   mobs.update([c],()=>1,2.2);
   const t=new THREE.Vector3(0,h*0.4,0),d=(q.get("top")?new THREE.Vector3(0.3,1.6,1):new THREE.Vector3(1.1,.5,1.25)).normalize(),size=Math.max(h,w*3);
   camera.position.copy(t).addScaledVector(d,size*(new URLSearchParams(location.search).get("zoom")?1.5:2.6));camera.lookAt(t);

@@ -162,6 +162,8 @@ export class Play {
   swings = 0;
   /** Sweeps of a sword or axe (for the slash trail), and recent hits (for floating damage numbers). */
   slashes = 0;
+  /** How hard the latest blow landed (0..1), for the view to answer; the game clears it. */
+  impact = 0;
   readonly hits: { x: number; y: number; z: number; amount: number; crit: boolean; age: number }[] = [];
   /** While fishing: seconds until a fish bites, or 0 when the line is not out. */
   fishingS = 0;
@@ -508,6 +510,7 @@ export class Play {
         this.defeated(c);
       }
     }
+    this.impact = Math.max(crit || kind === 'hammer' ? 1 : 0.3, victims.some((c) => c.health <= 0) ? 0.8 : 0) * strength;
     if (held && tool && this.mode === 'survival' && !wearTool(held)) this.inventory.slots[this.inventory.selected] = null;
     this.events.sound('break');
     this.swings++;

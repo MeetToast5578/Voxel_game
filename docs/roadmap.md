@@ -90,7 +90,8 @@ Every task also passes `npm run check`, `npm run benchmark -- --assert` and `npm
 - [x] **R2.6 Better bow (S).** Done in 0.8.1 (the draw already existed). Hold to draw, release to shoot. A drawn shot flies further and hits harder. Arrow types:
   flint, iron, ember (sets things alight), jade (pierces). An ammo count shows next to the hotbar.
   **Done when:** a test shows a full draw fly further than a tap.
-- [ ] **R2.7 Hit feel (S, owner to judge).** Hit-stop (a 40 ms freeze on a heavy hit), a small camera kick, a hurt
+- [ ] **R2.7 Hit feel (S, owner to judge).** Built in 0.15.0 except the hurt sounds for each species: "Reduce motion"
+  turns off the hit-stop, the kick and the pulse of the red edge (the edge itself stays). Hit-stop (a 40 ms freeze on a heavy hit), a small camera kick, a hurt
   sound for each species, and a red edge on the screen when the player is low on health. Each one can be switched off in
   the settings.
   **Done when:** the owner signs it off in play.
@@ -334,7 +335,7 @@ Every task also passes `npm run check`, `npm run benchmark -- --assert` and `npm
 
 ## R10. Art
 
-- [ ] **R10.1 Faces and markings on shape creatures (M).** Eyes that blink, mouths that open on attack, simple stripes
+- [ ] **R10.1 Faces and markings on shape creatures (M).** Blinking and the look at the player are done (0.15.0). Eyes that blink, mouths that open on attack, simple stripes
   and spots. Done with extra small shapes or a decal, within the 64-shape budget.
 - [ ] **R10.2 Authored icons (M, art).** Replace the painted placeholders: accessories, wands, the life crystal, gel and
   the crown. Add ore and gear art for each new tier.

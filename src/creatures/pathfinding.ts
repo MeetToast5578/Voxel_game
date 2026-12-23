@@ -17,15 +17,15 @@ const pack = (dx: number, dy: number, dz: number) => ((dx + R) * 2 * R + (dy + R
  * A* on the cell grid (ported from the old game): from feet cell (x, y, z) towards (tx, ty, tz), walking on solid
  * ground, rising at most `step` and dropping at most `fall` between columns, with `height` cells of room. Returns the
  * cells after the start as flat x, y, z triples, ending at the goal or, when it is not reached within the node budget,
- * at the cell found nearest to it. Empty when stuck.
+ * at the cell found nearest to it. Empty when stuck. Cells that `avoid` names (lava, fire) are walked round.
  */
 export function findPath(isSolid: (x: number, y: number, z: number) => boolean, x0: number, y0: number, z0: number,
-  tx: number, ty: number, tz: number, limits: PathLimits): number[] {
+  tx: number, ty: number, tz: number, limits: PathLimits, avoid: (x: number, y: number, z: number) => boolean = () => false): number[] {
   const clear = (x: number, y: number, z: number) => {
     for (let h = 0; h < limits.height; h++) if (isSolid(x, y + h, z)) return false;
     return true;
   };
-  const standable = (x: number, y: number, z: number) => isSolid(x, y - 1, z) && clear(x, y, z);
+  const standable = (x: number, y: number, z: number) => isSolid(x, y - 1, z) && clear(x, y, z) && !avoid(x, y, z);
   const h = (x: number, y: number, z: number) => Math.abs(x - tx) + Math.abs(y - ty) + Math.abs(z - tz);
   const start = pack(0, 0, 0);
   // Open list as parallel arrays: cell key, g, f.
@@ -64,7 +64,7 @@ export function findPath(isSolid: (x: number, y: number, z: number) => boolean, 
           ny = y;
           break;
         }
-        if (dy <= 0 && isSolid(x, y, z)) break; // a wall in the way below this height
+        if (dy <= 0 && (isSolid(x, y, z) || avoid(x, y, z))) break; // a wall, or something deadly, in the way below this height
       }
       if (Number.isNaN(ny) || Math.abs(ny - y0) >= R) continue;
       const k = pack(x - x0, ny - y0, z - z0), ng = g + 1 + Math.max(0, ny - cy);

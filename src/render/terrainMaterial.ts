@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { textureVariantSetup } from './textureVariants';
 import type { RenderLayer } from '../engine/blocks';
 import { tileIndex } from './tilePixels';
+import { SUN_VISIBLE } from './sunlight';
 import { WATER_REFLECTION } from './waterReflection';
 
 const VERTEX = /* glsl */ `
@@ -15,9 +16,13 @@ uniform highp usampler2D batchingIdTexture;
 uniform float time;
 uniform float autumn;
 uniform float summer;
+uniform vec3 lightDir;
 out vec2 vUv;
 flat out float vTile;
 out vec3 vColor;
+flat out float vShade;
+flat out float vFacing;
+flat out vec3 vNormal;
 out vec2 vLight;
 out float vDepth;
 out vec3 vWorldPosition;
@@ -28,6 +33,7 @@ flat out float vTop;
 flat out float vLeaf;
 
 const float SHADE[8] = float[8](0.6, 0.6, 1.0, 0.5, 0.8, 0.8, 0.85, 0.85);
+const vec3 NORMAL[8] = vec3[8](vec3(1, 0, 0), vec3(-1, 0, 0), vec3(0, 1, 0), vec3(0, -1, 0), vec3(0, 0, 1), vec3(0, 0, -1), vec3(0, 1, 0), vec3(0, 1, 0));
 const float AO[4] = float[4](0.55, 0.72, 0.86, 1.0);
 
 /** The chunk's origin: the translation of this draw's instance matrix (see ChunkMeshes). */
@@ -78,7 +84,12 @@ void main() {
       tint = mix(tint, vec3(1.2, 1.0, 0.55), summer * temp * (1.0 - hum) * 0.6);
     }
   }
-  vColor = tint * SHADE[n] * AO[(w0 >> 27u) & 3u];
+  vColor = tint * AO[(w0 >> 27u) & 3u];
+  // Light from the whole sky depends on the side only; the sun's (or moon's) on how squarely the side faces it. Plants
+  // catch it from anywhere.
+  vShade = SHADE[n];
+  vNormal = NORMAL[n];
+  vFacing = n < 6u ? max(dot(NORMAL[n], lightDir), 0.0) : 0.35 + 0.5 * lightDir.y;
   // Fog by horizontal distance, so looking down from high up does not fog the ground.
   vDepth = length(world.xz - cameraPosition.xz);
   vWorldPosition = world.xyz;
@@ -90,6 +101,7 @@ const FRAGMENT = /* glsl */ `
 precision highp float;
 precision highp int;
 precision highp sampler2DArray;
+precision highp sampler2DShadow;
 uniform sampler2DArray tiles;
 uniform float daylight;
 uniform vec3 fogColor;
@@ -102,7 +114,10 @@ uniform vec3 glowPos;
 uniform float glowRadius;
 uniform float nightVision;
 uniform vec3 skyTint;
+uniform vec3 zenithColor;
 uniform vec3 sunDir;
+uniform float skyShare;
+uniform vec3 sunLight;
 uniform float hole;
 uniform vec3 cameraPosition;
 flat in float vTop;
@@ -114,15 +129,22 @@ flat in float vAnimationStart;
 flat in float vAnimationRate;
 flat in float vTile;
 in vec3 vColor;
+flat in float vShade;
+flat in float vFacing;
+flat in vec3 vNormal;
 in vec2 vLight;
 in float vDepth;
 out vec4 outColor;
+${SUN_VISIBLE}
 ${WATER_REFLECTION}
 void main() {
+  vec2 uvAt = vUv;
 #ifdef WATER
   // Only the boundary facing the camera's medium contributes. Drawing the far wall and bottom through the
   // surface darkens parts of a pool into hard rectangles. Keep the inner boundary visible while submerged.
   if (gl_FrontFacing == (waterInside > 0.5)) discard;
+  // The sides of water are where it runs down: they stream downwards.
+  if (vNormal.y == 0.0) uvAt.y += time * 1.4;
 #endif
   // fract() repeats the tile across merged quads; the gradients of the unwrapped UV keep mip selection smooth at seams.
   float tile = vTile;
@@ -136,16 +158,16 @@ void main() {
   vec4 tex;
   if (vAnimationStart >= 0.0) {
     float frame = time * vAnimationRate;
-    vec4 a = textureGrad(tiles, vec3(fract(vUv), vAnimationStart + mod(floor(frame), 8.0)), dFdx(vUv), dFdy(vUv));
+    vec4 a = textureGrad(tiles, vec3(fract(uvAt), vAnimationStart + mod(floor(frame), 8.0)), dFdx(vUv), dFdy(vUv));
     // Preserve main's smooth fluids; station/cutout frames keep their authored discrete silhouettes and rates.
     if (int(vTile) == ${tileIndex('water')} || int(vTile) == ${tileIndex('lava')}) {
-      vec4 b = textureGrad(tiles, vec3(fract(vUv), vAnimationStart + mod(floor(frame) + 1.0, 8.0)), dFdx(vUv), dFdy(vUv));
+      vec4 b = textureGrad(tiles, vec3(fract(uvAt), vAnimationStart + mod(floor(frame) + 1.0, 8.0)), dFdx(vUv), dFdy(vUv));
       tex = mix(a, b, fract(frame));
     } else {
       tex = a;
     }
   } else {
-    tex = textureGrad(tiles, vec3(fract(vUv), tile), dFdx(vUv), dFdy(vUv));
+    tex = textureGrad(tiles, vec3(fract(uvAt), tile), dFdx(vUv), dFdy(vUv));
   }
 #ifdef CUTOUT
   if (tex.a < 0.5) {
@@ -159,7 +181,10 @@ void main() {
   vec2 curved = vLight * (0.35 + 0.65 * vLight);
   // A faint floor so unlit caves still show their shapes.
   // Moonlight is cool, dusk is golden and fires are warm.
-  vec3 light = 0.07 + 0.93 * max(curved.x * daylight * skyTint, curved.y * vec3(1.08, 0.94, 0.74));
+  // The sun takes its share of the light only in the open: deep shade under trees never had it.
+  float sunlit = vFacing > 0.0 ? sunVisible(vWorldPosition, vNormal, vLight.x) : 0.0;
+  vec3 light = vShade * (0.07 + 0.93 * max(curved.x * daylight * skyTint * mix(1.0, skyShare, smoothstep(0.3, 1.0, vLight.x)), curved.y * vec3(1.08, 0.94, 0.74)))
+    + sunLight * (vFacing * sunlit * daylight);
   // A wisp's glow fades with distance; night vision lifts every shadow.
   if (glowRadius > 0.0) { float g = clamp(1.0 - distance(vWorldPosition, glowPos) / glowRadius, 0.0, 1.0); light = max(light, vec3(0.85 * g * g)); }
   light = max(light, vec3(0.6 * nightVision));
@@ -167,10 +192,11 @@ void main() {
   float alpha = opacity;
 #ifdef WATER
   if (vTop > 0.5 && waterInside < 0.5) {
+    vec2 ripple = waterRipple(vWorldPosition.xz, time) * (1.0 - smoothstep(30.0, 110.0, vDepth));
     // Towards the edge of the loaded chunks it turns into the opaque far sea, which is drawn behind it there.
     float far = smoothstep(hole - 40.0, hole - 4.0, vDepth);
     color = mix(color, FAR_WATER * light, far);
-    vec4 reflected = waterReflection(vWorldPosition - cameraPosition, tex.gb - vec2(0.38, 0.48), fogColor, sunDir, daylight);
+    vec4 reflected = waterReflection(vWorldPosition - cameraPosition, ripple, fogColor, zenithColor, sunDir, daylight * (0.25 + 0.75 * sunlit));
     color = mix(color, reflected.rgb, reflected.a * curved.x);
     alpha = mix(opacity, 1.0, max(reflected.a, far));
   }
@@ -180,6 +206,33 @@ void main() {
   outColor = vec4(color, alpha);
 }`;
 
+/** What the sun sees: only depth counts, and the gaps between leaves and blades let light through. */
+const SHADOW_FRAGMENT = /* glsl */ `
+precision highp float;
+precision highp sampler2DArray;
+uniform sampler2DArray tiles;
+in vec2 vUv;
+flat in float vTile;
+out vec4 outColor;
+void main() {
+  outColor = vec4(1.0);
+#ifdef CUTOUT
+  if (texture(tiles, vec3(fract(vUv), vTile)).a < 0.5) discard;
+#endif
+}`;
+
+const vertexShader = (multiDraw: boolean) => (multiDraw ? '#extension GL_ANGLE_multi_draw : require\n' : '#define gl_DrawID _gl_DrawID\nuniform int _gl_DrawID;\n')
+  + 'precision highp float;\nuniform mat4 viewMatrix;\n' + VERTEX;
+
+/** Draws a pass into the shadow map; null for passes that let the light through (water and ice). */
+export function shadowMaterial(layer: RenderLayer, uniforms: Record<string, THREE.IUniform>, multiDraw: boolean): THREE.RawShaderMaterial | null {
+  if (layer !== 'opaque' && layer !== 'cutout') return null;
+  return new THREE.RawShaderMaterial({
+    glslVersion: THREE.GLSL3, vertexShader: vertexShader(multiDraw), fragmentShader: SHADOW_FRAGMENT, uniforms,
+    defines: layer === 'cutout' ? { CUTOUT: 1 } : {},
+  });
+}
+
 /**
  * One material per render pass. Opaque never discards, so early depth testing stays on for most terrain. Without
  * WEBGL_multi_draw three draws each chunk of a pool separately and sets _gl_DrawID itself.
@@ -188,8 +241,7 @@ export function terrainMaterial(layer: RenderLayer, uniforms: Record<string, THR
   const transparent = layer === 'water' || layer === 'ice';
   return new THREE.RawShaderMaterial({
     glslVersion: THREE.GLSL3,
-    vertexShader: (multiDraw ? '#extension GL_ANGLE_multi_draw : require\n' : '#define gl_DrawID _gl_DrawID\nuniform int _gl_DrawID;\n')
-      + 'precision highp float;\nuniform mat4 viewMatrix;\n' + VERTEX,
+    vertexShader: vertexShader(multiDraw),
     fragmentShader: FRAGMENT,
     defines: layer === 'cutout' ? { CUTOUT: 1 } : layer === 'water' ? { WATER: 1 } : {},
     uniforms: { ...uniforms, opacity: { value: layer === 'water' ? 0.72 : layer === 'ice' ? 0.82 : 1 } },
@@ -197,5 +249,6 @@ export function terrainMaterial(layer: RenderLayer, uniforms: Record<string, THR
     depthWrite: layer !== 'water',
     forceSinglePass: layer === 'water',
     side: layer === 'cutout' || layer === 'water' ? THREE.DoubleSide : THREE.FrontSide,
+    shadowSide: layer === 'cutout' ? THREE.DoubleSide : THREE.FrontSide,
   });
 }
