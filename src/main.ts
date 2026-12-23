@@ -3,13 +3,13 @@ import { Rivers } from './worldgen/rivers';
 import { ClimateSampler } from './worldgen/climate';
 /** How hard a generated river pushes, as a share of flowing water's push. */
 const RIVER_PUSH = 0.6;
-import { DEPTHS_TOP_M, REACH_M, DROP_CAP, NIGHT_BEFORE, AUTOSAVE_S, BLOCK_SIZE_M, CAVE_AIR_C, CHUNK_SIZE, DAY_LENGTH_S, DIFFICULTY, HEAT_REACH_M, HEAT_SOURCES_C, cells, type Difficulty, HORIZON_RECENTER_M, MAX_VIEW_CHUNKS, MIN_VIEW_CHUNKS, SIM_HZ, toCells } from './config';
+import { ICE_GRIP, DEPTHS_TOP_M, REACH_M, DROP_CAP, NIGHT_BEFORE, AUTOSAVE_S, BLOCK_SIZE_M, CAVE_AIR_C, CHUNK_SIZE, DAY_LENGTH_S, DIFFICULTY, HEAT_REACH_M, HEAT_SOURCES_C, cells, type Difficulty, HORIZON_RECENTER_M, MAX_VIEW_CHUNKS, MIN_VIEW_CHUNKS, SIM_HZ, toCells } from './config';
 import { Sounds } from './audio/sounds';
 import { Ambience, musicPlace, type Surroundings } from './audio/ambience';
 import { villageAt } from './worldgen/structures';
 import { chunkKey, forEachChunkReading, localIndex, unpackChunkKey } from './core/coords';
 import { FixedStepLoop } from './core/loop';
-import { BLOCKS } from './engine/blocks';
+import { BLOCKS, FLUID, fluidHeight16 } from './engine/blocks';
 import { LightEngine } from './engine/light';
 import { Streamer } from './engine/streaming';
 import { ALL_CONNECTED, visibleChunks } from './engine/visibility';
@@ -31,7 +31,8 @@ import { ShapeMobs } from './render/shapeMobs';
 import { CombatOverlay } from './ui/combatOverlay';
 import { HeldItem } from './render/heldItem';
 import { DropMeshes } from './render/dropMeshes';
-import { BoatMesh } from './render/boatMesh';
+import type { FallingBlock } from './sim/falling';
+import { BoatMeshes } from './render/boatMesh';
 import { FrameGraph } from './ui/frameGraph';
 import { mulberry32 } from './core/random';
 import { Environment } from './sim/environment';
@@ -150,6 +151,7 @@ const highlight = new Highlight(renderer.scene);
 renderer.setViewDistance(viewChunks * CHUNK_SIZE);
 
 const WATER = BLOCKS.typeIndex[BLOCKS.state('water')]!, FLOWING = BLOCKS.typeIndex[BLOCKS.state('flowing_water')]!;
+const LAVA = BLOCKS.typeIndex[BLOCKS.state('lava')], FLOWING_LAVA = BLOCKS.typeIndex[BLOCKS.state('flowing_lava')];
 const LADDER = BLOCKS.typeIndex[BLOCKS.state('ladder')]!, CAMPFIRE = BLOCKS.state('campfire'), ARROW = BLOCKS.state('arrow'), MAGIC_BOLT = BLOCKS.state('ember_crystal');
 const climbAt = (x: number, y: number, z: number) => BLOCKS.typeIndex[world.get(x, y, z)] === LADDER;
 const COBWEB = BLOCKS.typeIndex[BLOCKS.state('cobweb')];
@@ -191,6 +193,18 @@ const waterAt = (x: number, y: number, z: number) => {
   return t === WATER || t === FLOWING;
 };
 
+const lavaAt = (x: number, y: number, z: number) => {
+  const t = BLOCKS.typeIndex[world.get(x, y, z)];
+  return t === LAVA || t === FLOWING_LAVA ? fluidLevel(x, y, z) : 0;
+};
+/** How full of fluid a fluid cell is, 0..1: to its drawn surface, or wholly when the same kind of fluid lies above. */
+const fluidLevel = (x: number, y: number, z: number) => {
+  const s = world.get(x, y, z), above = world.get(x, y + 1, z);
+  return BLOCKS.flags[above]! & FLUID ? 1 : fluidHeight16(s) / 16;
+};
+const waterLevel = (x: number, y: number, z: number) => (waterAt(x, y, z) ? fluidLevel(x, y, z) : 0);
+const ICE_TYPE = BLOCKS.typeIndex[BLOCKS.state('ice')];
+
 /**
  * The one way the game changes a cell: data, then light, then the meshes that read it, then the block updates it
  * causes. The player's edits are `urgent`: their meshes go before everything else.
@@ -221,6 +235,7 @@ streamer.onUnload = (c) => {
   simulation.parkGrowth(c);
 };
 simulation.loadGrowth(saver.worldMeta.growth);
+simulation.falling.load(saver.worldMeta.falling);
 
 const saved = saver.worldMeta.player;
 const usePosition = params.has('x') || !existed;
@@ -259,6 +274,7 @@ const creatures = new Creatures(world, mulberry32(seed ^ 0xc0ffee), {
     lastBite = performance.now();
     if (play.mode === 'survival' && !play.survival.dead) sounds.play('break', 0.6);
     play.bitten(damage, by, species, Math.random, biter);
+    if (biter && play.mode === 'survival' && !play.survival.dead) player.knock(player.body.x - biter.body.x, player.body.z - biter.body.z);
   },
   sound: (name, volume) => sounds.play(name, volume),
   shoot: (c, x, y, z, item) => play.shootAtPlayer(x, y, z, player, c.species.attack, c.species.name, item),
@@ -282,7 +298,7 @@ play.creatures = creatures;
 const creatureMeshes = new ShapeMobs(renderer.scene, renderer.uniforms);
 const effects = new WorldEffects(renderer.scene, renderer.uniforms);
 const decorationMeshes = new DecorationMeshes(renderer.scene, renderer.uniforms);
-const boatMesh = new BoatMesh(renderer.scene, renderer.uniforms);
+const boatMeshes = new BoatMeshes(renderer.scene, renderer.uniforms);
 // Subtitles: a caption for each sound heard, for a few seconds, when the setting is on.
 const subtitles = document.createElement('ul');
 subtitles.id = 'subtitles';
@@ -309,13 +325,33 @@ sounds.onPlay = (name) => { const c = CAPTIONS[name]; if (c) caption(c); };
 const rope = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineBasicMaterial({ color: 0x3a2818 }));
 rope.frustumCulled = false;
 renderer.scene.add(rope);
-/** The boat turns to where it is going, not where the rider looks. */
-let boatYaw = 0;
 const dropMeshes = new DropMeshes(renderer.scene, renderer.uniforms.tiles!.value as ConstructorParameters<typeof DropMeshes>[1], renderer.uniforms);
+const fallingMeshes = new DropMeshes(renderer.scene, renderer.uniforms.tiles!.value as ConstructorParameters<typeof DropMeshes>[1], renderer.uniforms, true);
+/** One landing or splash sounds per tick, however many blocks come down. */
+let fallHeard = false;
+simulation.falling.onEvent = (kind, f, speed) => {
+  const near = 1 - Math.hypot(f.x - player.body.x, f.y - player.body.y, f.z - player.body.z) * BLOCK_SIZE_M / 24;
+  if (near <= 0) return;
+  if (kind === 'splash') effects.burst('splash', f.x + 0.5, f.y + 0.5, f.z + 0.5, 1.5);
+  else if (speed > 5) play.particles.burst(f.state, f.x + 0.5, f.y + 0.4, f.z + 0.5, 2);
+  if (fallHeard) return;
+  fallHeard = true;
+  if (kind === 'splash') sounds.play('splash', near * 0.7);
+  else sounds.play('step', near * Math.min(3, 1 + speed / 8), 0.7 * materialPitch(f.state));
+};
+simulation.falling.onStrike = (body, damage, f) => {
+  if (body === player.body) {
+    play.survival.hurt(play.protect(damage), `was hit by falling ${BLOCKS.type(f.state).name.toLowerCase()}`);
+    return;
+  }
+  const c = creatures.list.find((o) => o.body === body);
+  if (c) creatures.damage(c, damage, f.x + 0.5, f.z + 0.5, 0.3);
+};
+simulation.falling.onLost = (f) => play.drops.spawn({ state: f.state, count: 1 }, f.x + 0.5, f.y, f.z + 0.5);
 play.seed = seed;
 if (saver.worldMeta.play) play.load(saver.worldMeta.play);
 else if (play.mode === 'creative') play.creativeHotbar();
-player.boating = play.boating;
+if (!usePosition) play.resumeBoat(player);
 /** Where the player starts: where they first stood, or their bed. */
 let worldSpawn: [number, number, number] | null = null;
 const env = new Environment(seed, Number(params.get('time') ?? saver.worldMeta.dayTime),
@@ -330,7 +366,7 @@ function save(): Promise<void> {
   const b = player.body;
   savingNote.style.opacity = '1';
   return saver.save(world, {
-    dayTime: env.clock.dayTime, yearTime: env.clock.yearTime, play: play.save(), creatures: creatures.save(), ticks: simulation.ticks.save(), simTick: simulation.ticks.now, growth: simulation.saveGrowth(), atlas: minimap.atlas.save(), player: { x: b.x, y: b.y, z: b.z, yaw: player.yaw, pitch: player.pitch, flying: player.flying },
+    dayTime: env.clock.dayTime, yearTime: env.clock.yearTime, play: play.save(), creatures: creatures.save(), ticks: simulation.ticks.save(), simTick: simulation.ticks.now, growth: simulation.saveGrowth(), falling: simulation.falling.save(), atlas: minimap.atlas.save(), player: { x: b.x, y: b.y, z: b.z, yaw: player.yaw, pitch: player.pitch, flying: player.flying },
   }).catch((err) => console.error('Saving failed:', err)).finally(() => (savingNote.style.opacity = '0'));
 }
 setInterval(() => void save(), AUTOSAVE_S * 1000);
@@ -414,10 +450,12 @@ function update(dt: number): void {
   player.dash = bonus.dash;
   player.wings = bonus.wings;
   player.rocket = bonus.rocket;
-  player.update(dt, active ? input : idleInput, boxAt, waterAt, climbAt, currentAt);
+  player.grip = BLOCKS.typeIndex[world.get(Math.floor(pb.x), Math.floor(pb.y - 0.05), Math.floor(pb.z))] === ICE_TYPE ? ICE_GRIP : 1;
+  player.update(dt, active ? input : idleInput, boxAt, waterLevel, climbAt, currentAt, lavaAt);
   if (active) play.update(dt, input, player);
   if (play.pendingTeleport) {
     const [tx, ty, tz] = play.pendingTeleport;
+    play.leaveBoat(player);
     play.pendingTeleport = null;
     player.hook = null;
     player.body.x = tx; player.body.y = ty; player.body.z = tz;
@@ -436,15 +474,18 @@ function update(dt: number): void {
     play.particles.burst(BLOCKS.state('snow'), player.body.x - 0.5, player.body.y - 0.6, player.body.z - 0.5, 10);
     sounds.play('place', 0.4);
   }
+  fallHeard = false;
+  simulation.falling.update(dt, [...creatures.list.map((c) => c.body), ...(play.mode === 'survival' && !play.survival.dead ? [player.body] : [])]);
   play.tickFurnaces(dt);
   play.tickCampfires(dt);
-  play.tickProjectiles(dt, boxAt, player);
-  play.particles.update(dt);
+  play.tickProjectiles(dt, boxAt, player, waterLevel);
+  play.tickBoats(dt, player, dropBoxAt, waterLevel, currentAt);
+  play.particles.update(dt, boxAt);
   creatures.update(dt, {
-    player: player.body, survival: play.mode === 'survival', day: env.atmosphere.sun[1] > -0.05, hostiles: play.hostileShare, boxAt, waterAt,
+    player: player.body, survival: play.mode === 'survival', day: env.atmosphere.sun[1] > -0.05, hostiles: play.hostileShare, boxAt, waterAt, currentAt,
     playerHolds: play.held ? BLOCKS.type(play.held.state).key : null,
   });
-  if (play.drops.update(dt, dropBoxAt, play.survival.dead ? null : player.body, play.inventory)) play.version++;
+  if (play.drops.update(dt, dropBoxAt, play.survival.dead ? null : player.body, play.inventory, waterLevel, currentAt)) play.version++;
   exposureClock += dt;
   if (exposureClock >= 0.5) {
     updateExposure(exposureClock);
@@ -456,7 +497,7 @@ function update(dt: number): void {
     exposureClock = 0;
   }
   if (play.mode === 'survival' && !play.survival.dead) {
-    if (player.body.onGround && falling > 0 && player.submerged < 0.2 && !bonus.featherfall) play.survival.land(falling * BLOCK_SIZE_M);
+    if (player.body.onGround && falling > 0 && !bonus.featherfall) play.survival.land(falling * BLOCK_SIZE_M);
     // A landing from a jump or a fall thumps on the ground's material, louder the harder it is.
     if (player.body.onGround && falling > toCells(4) && player.submerged < 0.2)
       sounds.play('step', Math.min(3, falling / toCells(4)), 0.7 * materialPitch(world.get(Math.floor(player.body.x), Math.floor(player.body.y - 0.05), Math.floor(player.body.z))));
@@ -464,8 +505,8 @@ function update(dt: number): void {
     const feet = world.get(Math.floor(player.body.x), Math.floor(player.body.y + 0.2), Math.floor(player.body.z));
 
     play.survival.update(dt, {
-      feltC, sprinting: input.sprint && player.body.onGround, inWater: player.submerged > 0.3,
-      inFire: feet === CAMPFIRE || isFire(feet) || BLOCKS.type(world.get(Math.floor(player.body.x), Math.floor(player.body.y - 0.05), Math.floor(player.body.z))).key === 'meteorite' || world.get(Math.floor(player.body.x), Math.floor(player.body.y - 0.05), Math.floor(player.body.z)) === CAMPFIRE, headInWater: waterAt(Math.floor(player.body.x), Math.floor(player.eyeY), Math.floor(player.body.z)),
+      feltC, sprinting: input.sprint && (player.body.onGround || player.submerged > 0.25), inWater: player.submerged > 0.25,
+      inFire: feet === CAMPFIRE || isFire(feet) || BLOCKS.type(world.get(Math.floor(player.body.x), Math.floor(player.body.y - 0.05), Math.floor(player.body.z))).key === 'meteorite' || world.get(Math.floor(player.body.x), Math.floor(player.body.y - 0.05), Math.floor(player.body.z)) === CAMPFIRE, headInWater: player.headUnder,
       inLava: BLOCKS.type(eye).key.endsWith('lava') || BLOCKS.type(feet).key.endsWith('lava'),
       breath: bonus.breath, fireproof: bonus.fireproof, regen: bonus.regen,
     });
@@ -477,7 +518,7 @@ function update(dt: number): void {
       play.version++;
     }
   }
-  if (player.body.onGround && !player.flying) {
+  if (player.body.onGround && !player.flying && !player.boat) {
     const step = Math.hypot(player.body.x - before.x, player.body.z - before.z);
     walked += step;
     walkedTotal += step * BLOCK_SIZE_M;
@@ -513,7 +554,7 @@ function update(dt: number): void {
     }
     hintClock = 0;
   }
-  const wet = player.submerged > 0.3;
+  const wet = player.submerged > 0.25;
   if (wet && !wasWet) sounds.play('splash');
   wasWet = wet;
   simAccumulator += dt;
@@ -806,7 +847,7 @@ const loop = new FixedStepLoop(1 / 60, 0.25, timedUpdate, (alpha, frameDt) => {
   handleActions();
   streamer.update(player.body.x, player.body.y, player.body.z, now);
   // The view bobs with each step and widens a little while sprinting (unless turned off).
-  const speed = Math.hypot(player.body.vx, player.body.vz), walking = player.body.onGround && !player.flying && speed > 0.5;
+  const speed = Math.hypot(player.body.vx, player.body.vz), walking = player.body.onGround && !player.flying && !player.boat && speed > 0.5;
   // The bob fades in and out with walking rather than snapping back when the player stops.
   bobPhase += speed * frameDt * 1.1;
   bobAmount += ((walking ? 1 : 0) - bobAmount) * Math.min(1, frameDt * 10);
@@ -853,6 +894,7 @@ const loop = new FixedStepLoop(1 / 60, 0.25, timedUpdate, (alpha, frameDt) => {
       const s=hit.creature.species,held=play.held?BLOCKS.type(play.held.state).key:null;
       hint=s.trader?`${s.name} · Right click: Trade`:held&&s.food?.includes(held)?`${s.name} · Right click: Feed`:`${s.name} · Left click: Attack`;
     }
+    if(!player.boat&&play.boatInView(player))hint='Boat · Right click: Get in · Left click: Take';
   }
   interactionHint.hidden=!hint;
   if(interactionHint.textContent!==hint)interactionHint.textContent=hint;
@@ -909,7 +951,6 @@ const loop = new FixedStepLoop(1 / 60, 0.25, timedUpdate, (alpha, frameDt) => {
     body: { x: f.x, y: f.y, z: f.z, vx: 0, vy: 0, vz: 0, halfWidth: f.size / 2, height: f.size, onGround: false } }));
   // Real drops first: when over the cap, arrows and bits are what is left out.
   const drawn = flying.length ? [...play.drops.list, ...flying].slice(0, DROP_CAP) : play.drops.list;
-  if (Math.hypot(player.body.vx, player.body.vz) > 0.5) boatYaw = Math.atan2(-player.body.vx, -player.body.vz);
   // A red moon colours the night sky and the fog with it, fading in and out.
   const redMoon = renderer.sky.redMoon + ((play.event === 'red_night' ? 1 : 0) - renderer.sky.redMoon) * Math.min(1, frameDt * 0.5);
   renderer.sky.redMoon = redMoon;
@@ -921,8 +962,14 @@ const loop = new FixedStepLoop(1 / 60, 0.25, timedUpdate, (alpha, frameDt) => {
     at.setXYZ(1, ...player.hook);
     at.needsUpdate = true;
   }
-  boatMesh.update(player.boating, player.body.x, player.body.y, player.body.z, boatYaw, lightAt(player.body.x, player.body.y + 0.5, player.body.z));
+  boatMeshes.update(play.boats.list, now / 1000, lightAt);
   dropMeshes.update(drawn, now / 1000, (d) => lightAt(d.body.x, d.body.y + d.body.height / 2, d.body.z));
+  fallingMeshes.update(simulation.falling.list.filter((f) => !f.held).slice(0, DROP_CAP).map((f) => ({ stack: { state: f.state, count: 1 }, age: 0, wait: 0, f,
+    body: { x: f.x + 0.5, y: f.y, z: f.z + 0.5, vx: 0, vy: 0, vz: 0, halfWidth: 0.5, height: 1, onGround: false } })), 0, (d) => {
+    // Once landed its cell is a dark solid block: it keeps the light it came down in.
+    const { f } = d as typeof d & { f: FallingBlock };
+    return f.rest ? f.light : (f.light = lightAt(f.x, f.y + 0.5, f.z));
+  });
   cull();
   const cam = renderer.camera.position;
   const sample = env.sample;

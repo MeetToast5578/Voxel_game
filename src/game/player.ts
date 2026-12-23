@@ -1,37 +1,17 @@
 import {
+  AIR_DRIFT, CLIMB_OUT_M, CLIMB_OUT_M_S, DIVE_LIFT, LAVA_LIFT, CURRENT_M_S, DIVE_PITCH, LAVA_DENSITY, LAVA_DRAG, PLAYER_KNOCK_M_S, PLAYER_KNOCK_UP_M_S, SWIM_SPRINT, WADE_DRIFT_M_S, WADE_MAX, WATER_BOB_DRAG,
   AIR_ACCEL, AIR_JUMP_FACTOR, EYE_HEIGHT_M, GLIDE_FALL_M_S, FALL_GRAVITY_FACTOR, JUMP_CUT, FLY_FAST_FACTOR, FLY_SPEED_M_S, GRAVITY_M_S2, GROUND_ACCEL, JUMP_SPEED_M_S, JUMP_GRACE_S, JUMP_BUFFER_S, PLAYER_DENSITY,
-  PLAYER_HALF_WIDTH_M, PLAYER_HEIGHT_M, SPRINT_SPEED_M_S, STEP_HEIGHT_M, STEP_SMOOTH_S, SWIM_THRUST_M_S2, SWIM_UP_M_S2,
-  TERMINAL_SPEED_M_S, WALK_SPEED_M_S, BOAT_SPEED_M_S, WATER_DENSITY, WATER_DRAG_PER_M, toCells, BLOCK_SIZE_M, CROUCH_FACTOR, CLIMB_SPEED_M_S, CURRENT_ACCEL_M_S2, HOOK_HOLD_M, HOOK_PULL_M_S, HOOK_RANGE_M, DASH_COOLDOWN_S, DASH_SPEED_M_S, DASH_TAP_S, WINGS_FALL_M_S, WINGS_SPEED, ROCKET_FUEL_S, ROCKET_SPEED_M_S
+  PLAYER_HALF_WIDTH_M, PLAYER_HEIGHT_M, SPRINT_SPEED_M_S, STEP_HEIGHT_M, STEP_SMOOTH_S, SWIM_THRUST_M_S2,
+  TERMINAL_SPEED_M_S, WALK_SPEED_M_S, BOAT_FLOOR, WATER_DENSITY, WATER_DRAG_PER_M, toCells, BLOCK_SIZE_M, CROUCH_FACTOR, CLIMB_SPEED_M_S, HOOK_HOLD_M, HOOK_PULL_M_S, HOOK_RANGE_M, DASH_COOLDOWN_S, DASH_SPEED_M_S, DASH_TAP_S, WINGS_FALL_M_S, WINGS_SPEED, ROCKET_FUEL_S, ROCKET_SPEED_M_S
 } from '../config';
 import type { BoxAt } from './collision';
 import type { Input } from './input';
-import { moveBody, type Body } from './physics';
-
-/** Whether cell (x, y, z) holds water the body can float in. */
-export type WaterAt = (x: number, y: number, z: number) => boolean;
+import { moveBoat, type Boat } from './boats';
+import { moveBody, overlapsSolid, submergedFraction, type Body, type MoveResult, type WaterAt } from './physics';
 
 const GRAVITY = toCells(GRAVITY_M_S2);
-const BUOYANCY = GRAVITY * (WATER_DENSITY / PLAYER_DENSITY);
 // Drag a = -k |v| v: with v in cells per second, k in 1/m becomes k * (m per cell) per cell.
 const WATER_DRAG = WATER_DRAG_PER_M * BLOCK_SIZE_M;
-
-/** Fraction of the body's volume inside water cells, from 0 to 1. */
-export function submergedFraction(b: Body, waterAt: WaterAt): number {
-  const x0 = b.x - b.halfWidth, x1 = b.x + b.halfWidth, z0 = b.z - b.halfWidth, z1 = b.z + b.halfWidth;
-  const y0 = b.y, y1 = b.y + b.height;
-  let wet = 0;
-  for (let y = Math.floor(y0); y < y1; y++) {
-    const oy = Math.min(y1, y + 1) - Math.max(y0, y);
-    for (let z = Math.floor(z0); z < z1; z++) {
-      const oz = Math.min(z1, z + 1) - Math.max(z0, z);
-      for (let x = Math.floor(x0); x < x1; x++) {
-        if (!waterAt(x, y, z)) continue;
-        wet += oy * oz * (Math.min(x1, x + 1) - Math.max(x0, x));
-      }
-    }
-  }
-  return wet / ((x1 - x0) * (z1 - z0) * (y1 - y0));
-}
 
 /** The player's body and its movement: walking, jumping, swimming and flying. Units are cells. */
 export class Player {
@@ -40,6 +20,12 @@ export class Player {
   pitch = 0;
   flying = false;
   submerged = 0;
+  /** Whether the eyes are under water. */
+  headUnder = false;
+  /** Grip of the feet on what they stand on: 1 usually, less on ice. */
+  grip = 1;
+  /** While pulling up onto a ledge out of the water: the height of the ledge (cells). */
+  private climbTo: number | null = null;
   /** Camera offset that eases out a step, so stepping up or down is not a jolt. */
   private stepOffset = 0;
   private jumpGrace = 0;
@@ -96,6 +82,16 @@ export class Player {
     this.dashed = true;
   }
 
+  /** A blow throws the player along (dx, dz) and a little up, unless they fly or sit in a boat. */
+  knock(dx: number, dz: number): void {
+    const b = this.body, len = Math.hypot(dx, dz);
+    if (this.flying || this.boat || len < 1e-6) return;
+    b.vx += (dx / len) * toCells(PLAYER_KNOCK_M_S);
+    b.vz += (dz / len) * toCells(PLAYER_KNOCK_M_S);
+    if (b.onGround) b.vy = toCells(PLAYER_KNOCK_UP_M_S);
+    b.onGround = false;
+  }
+
   /** Eye position in cells. */
   get eyeY(): number {
     return this.body.y + toCells(EYE_HEIGHT_M) - this.stepOffset;
@@ -109,8 +105,14 @@ export class Player {
 
   /** Crouching: walking slowly, and not off edges. */
   crouching = false;
-  /** Riding a boat: it floats on the water and goes fast there, and drags slowly on land. */
-  boating = false;
+  /** The boat the player sits in: it does the moving, and the body stays in it. */
+  boat: Boat | null = null;
+
+  /** Puts the body where its boat is. */
+  sit(boat: Boat): void {
+    const { x, y, z, vx, vy, vz, onGround } = boat.body;
+    Object.assign(this.body, { x, y: y + BOAT_FLOOR, z, vx, vy, vz, onGround });
+  }
 
   /** Whether the body touches a climbable cell (a ladder) at its feet or middle. */
   private onLadder(climbAt: (x: number, y: number, z: number) => boolean): boolean {
@@ -127,10 +129,11 @@ export class Player {
 
   /**
    * `currentAt` gives the flow of the water in a cell as a unit-ish vector (x, y, z), or null: flowing water pushes a
-   * swimmer along it, and falling water pushes down.
+   * swimmer along it, and falling water pushes down. `lavaAt` is like `waterAt`: a body floats higher in lava, and
+   * moves through it slowly.
    */
   update(dt: number, input: Input, boxAt: BoxAt, waterAt: WaterAt, climbAt: (x: number, y: number, z: number) => boolean = () => false,
-    currentAt: (x: number, y: number, z: number) => readonly [number, number, number] | null = () => null): void {
+    currentAt: (x: number, y: number, z: number) => readonly [number, number, number] | null = () => null, lavaAt: WaterAt = () => 0): void {
     const b = this.body;
     this.jumpGrace = b.onGround ? JUMP_GRACE_S : Math.max(0, this.jumpGrace - dt);
     const pressed = input.jump && !this.jumpWasHeld;
@@ -148,9 +151,16 @@ export class Player {
     const len = Math.hypot(wx, wz);
     if (len > 1) { wx /= len; wz /= len; }
     this.submerged = submergedFraction(b, waterAt);
-    if (this.flying || this.boating || this.submerged > 0.05 || this.onLadder(climbAt)) {
+    const ey = Math.floor(this.eyeY);
+    this.headUnder = this.eyeY - ey < Number(waterAt(Math.floor(b.x), ey, Math.floor(b.z)));
+    const molten = submergedFraction(b, lavaAt), ladder = this.onLadder(climbAt);
+    // Standing in water that is not too deep is walking, only slower; a ladder is climbed under water too.
+    const wading = b.onGround && this.submerged < WADE_MAX;
+    const swimming = !ladder && (molten > 0.05 || (this.submerged > 0.05 && !wading));
+    if (this.flying || this.boat || swimming || ladder) {
       this.jumpGrace = this.jumpBuffer = 0;
     }
+    if (this.flying || this.boat || this.hook || input.descend || len < 0.1) this.climbTo = null;
 
     if (this.flying) {
       const speed = toCells(FLY_SPEED_M_S) * (input.sprint ? FLY_FAST_FACTOR : 1);
@@ -159,29 +169,11 @@ export class Player {
       b.vz += (wz * speed - b.vz) * blend;
       b.vy += (((input.jump ? 1 : 0) - (input.descend ? 1 : 0)) * speed - b.vy) * blend;
       moveBody(b, dt, boxAt, 0);
-    } else if (this.boating) {
-      const x = Math.floor(b.x), z = Math.floor(b.z), feet = Math.floor(b.y + 0.05);
-      const afloat = waterAt(x, feet, z) || waterAt(x, Math.floor(b.y - 0.1), z);
-      const speed = toCells(BOAT_SPEED_M_S) * (afloat ? 1 : 0.1);
-      const blend = Math.min(1, 1.5 * dt);
-      b.vx += (wx * speed - b.vx) * blend;
-      b.vz += (wz * speed - b.vz) * blend;
-      // A current carries the boat along.
-      const flow = afloat ? currentAt(x, feet - 1, z) ?? currentAt(x, feet, z) : null;
-      if (flow) {
-        b.vx += flow[0] * toCells(CURRENT_ACCEL_M_S2) * dt;
-        b.vz += flow[2] * toCells(CURRENT_ACCEL_M_S2) * dt;
-      }
-      // The hull rides on the surface: rise while the feet are under water, rest on it, fall when off it.
-      if (waterAt(x, feet, z)) b.vy = Math.min(toCells(3), b.vy + toCells(20) * dt);
-      else if (afloat) {
-        b.vy = 0;
-        b.y = Math.floor(b.y - 0.1) + 1;
-      }
-      else b.vy = Math.max(-toCells(TERMINAL_SPEED_M_S), b.vy - GRAVITY * dt);
-      // No stepping: a bank higher than the water stops the boat.
-      this.move(dt, boxAt, 0);
-      if (afloat && b.vy === 0) b.onGround = true;
+    } else if (this.boat) {
+      moveBoat(this.boat, dt, { x: wx, z: wz, back: input.moveZ < 0 }, true, boxAt, waterAt, currentAt);
+      this.sit(this.boat);
+      // The hull keeps the rider dry.
+      this.submerged = 0;
     } else if (this.hook) {
       // On the hook: pulled toward its point, then held there. A jump lets go with a hop; air jumps come back.
       this.airJumpsUsed = 0;
@@ -199,42 +191,63 @@ export class Player {
         b.vz += ((dz / d) * pull - b.vz) * blend;
       }
       this.move(dt, boxAt, toCells(STEP_HEIGHT_M));
-    } else if (this.submerged > 0.05) {
-      const thrust = toCells(SWIM_THRUST_M_S2);
-      b.vx += wx * thrust * dt;
-      b.vz += wz * thrust * dt;
-      b.vy += (BUOYANCY * this.submerged - GRAVITY) * dt + (input.jump ? toCells(SWIM_UP_M_S2) * dt : 0);
-      const flow = currentAt(Math.floor(b.x), Math.floor(b.y + b.height * 0.3), Math.floor(b.z));
-      if (flow) {
-        const push = toCells(CURRENT_ACCEL_M_S2) * dt;
-        b.vx += flow[0] * push;
-        b.vy += flow[1] * push;
-        b.vz += flow[2] * push;
-      }
-      const speed = Math.hypot(b.vx, b.vy, b.vz);
-      const drag = Math.max(0, 1 - WATER_DRAG * speed * dt);
-      b.vx *= drag;
-      b.vy *= drag;
-      b.vz *= drag;
-      // Climbing out onto a ledge from the water works like walking up a step.
-      this.move(dt, boxAt, toCells(STEP_HEIGHT_M));
+    } else if (this.climbTo !== null) {
+      // Pulling up out of the water: straight up the wall until the feet clear the ledge, then onto it.
+      const over = b.y > this.climbTo + 0.1, forward = toCells(over ? WALK_SPEED_M_S : 0.5);
+      b.vx = wx * forward;
+      b.vz = wz * forward;
+      b.vy = over ? 0 : toCells(CLIMB_OUT_M_S);
+      const r = this.move(dt, boxAt, 0);
+      // Done, stopped by a ceiling, or turned away from the wall.
+      if (over || r.hitY || !(r.hitX || r.hitZ) || this.climbTo - b.y > toCells(CLIMB_OUT_M)) this.climbTo = null;
+    } else if (swimming) {
+      this.airJumpsUsed = 0;
+      const f = Math.min(1, this.submerged + molten);
+      // The stroke: along the look when under water or looking well down, else along the surface; jump and crouch add
+      // up and down. Little of the body in water gives little to push against.
+      const steer = this.headUnder || this.pitch < -DIVE_PITCH ? this.pitch : 0;
+      const ahead = (Math.cos(steer) - 1) * input.moveZ;
+      const ux = wx + fx * ahead, uy = Math.sin(steer) * input.moveZ + (input.jump ? 1 : 0) - (input.descend ? 1 : 0), uz = wz + fz * ahead;
+      const stroke = (toCells(SWIM_THRUST_M_S2) * (input.sprint ? SWIM_SPRINT : 1) * (1 + this.speedBonus) * Math.min(1, f * 2) * dt) / Math.max(1, Math.hypot(ux, uy, uz));
+      b.vx += ux * stroke;
+      b.vy += uy * stroke;
+      b.vz += uz * stroke;
+      // Buoyancy balances gravity with `rest` of the body under, and hardly more than that when all of it is.
+      const inLava = molten > this.submerged, rest = PLAYER_DENSITY / (inLava ? LAVA_DENSITY : WATER_DENSITY);
+      b.vy += GRAVITY * (Math.min(f / rest, 1 + (inLava ? LAVA_LIFT : DIVE_LIFT)) - 1) * dt;
+      // Drag works against the speed through the water, so a current carries the body along with it. It grows with that
+      // speed and with how much of the body is under (solved implicitly, so a hard plunge stays stable).
+      const flow = currentAt(Math.floor(b.x), Math.floor(b.y + b.height * 0.3), Math.floor(b.z)), pace = flow ? toCells(CURRENT_M_S) : 0;
+      const cx = (flow?.[0] ?? 0) * pace, cy = (flow?.[1] ?? 0) * pace, cz = (flow?.[2] ?? 0) * pace;
+      const drag = 1 / (1 + (WATER_DRAG * Math.hypot(b.vx - cx, b.vy - cy, b.vz - cz) * f + (inLava ? LAVA_DRAG : 0)) * dt);
+      b.vx = cx + (b.vx - cx) * drag;
+      b.vy = cy + ((b.vy - cy) * drag) / (1 + WATER_BOB_DRAG * f * dt);
+      b.vz = cz + (b.vz - cz) * drag;
+      // Swimming against a bank at the surface pulls the player out onto it.
+      const r = this.move(dt, boxAt, toCells(STEP_HEIGHT_M));
+      if ((r.hitX || r.hitZ) && !this.headUnder && !input.descend && len > 0.1) this.climbTo = this.ledge(r, wx, wz, boxAt);
     } else {
       this.crouching = input.descend && b.onGround;
       const gliding = this.wings && !b.onGround && input.jump && b.vy < 0;
-      const speed = toCells(input.sprint && !this.crouching ? SPRINT_SPEED_M_S : WALK_SPEED_M_S) * (this.crouching ? CROUCH_FACTOR : 1) * (1 + this.speedBonus) * (gliding ? WINGS_SPEED : 1);
+      const speed = toCells(input.sprint && !this.crouching ? SPRINT_SPEED_M_S : WALK_SPEED_M_S) * (this.crouching ? CROUCH_FACTOR : 1) * (1 + this.speedBonus) * (gliding ? WINGS_SPEED : 1) * (1 - 0.5 * this.submerged);
       if (b.onGround) this.fuel = ROCKET_FUEL_S;
-      const blend = Math.min(1, (b.onGround ? GROUND_ACCEL : AIR_ACCEL) * dt);
+      // In the air there is nothing to brake against: momentum carries on, and the keys only bend it.
+      const drifting = len < 0.1 && Math.hypot(b.vx, b.vz) < toCells(SPRINT_SPEED_M_S);
+      const blend = Math.min(1, (b.onGround ? GROUND_ACCEL * this.grip : ladder ? GROUND_ACCEL : drifting ? AIR_DRIFT : AIR_ACCEL) * dt);
+      // A current more than knee-deep carries a wader along slowly.
+      const flow = this.submerged > 0.35 ? currentAt(Math.floor(b.x), Math.floor(b.y + 0.5), Math.floor(b.z)) : null;
+      const carry = flow ? toCells(WADE_DRIFT_M_S) * this.submerged : 0;
       this.tryDash(wx, wz, dt);
       if ((this.dashLeft -= dt) <= 0) {
-        b.vx += (wx * speed - b.vx) * blend;
-        b.vz += (wz * speed - b.vz) * blend;
+        b.vx += (wx * speed + (flow?.[0] ?? 0) * carry - b.vx) * blend;
+        b.vz += (wz * speed + (flow?.[2] ?? 0) * carry - b.vz) * blend;
       }
       // Crouching never steps off an edge: movement that would leave nothing underfoot stops, per axis.
       if (this.crouching && this.supported(b.x, b.z, boxAt)) {
         if (!this.supported(b.x + b.vx * dt, b.z, boxAt)) b.vx = 0;
         if (!this.supported(b.x, b.z + b.vz * dt, boxAt)) b.vz = 0;
       }
-      if (this.onLadder(climbAt)) {
+      if (ladder) {
         // On a ladder: walking or jumping climbs, crouching climbs down, otherwise the player holds on.
         const climb = toCells(CLIMB_SPEED_M_S);
         b.vy = input.moveZ !== 0 || input.jump ? climb : input.descend ? -climb : 0;
@@ -255,7 +268,9 @@ export class Player {
           this.jumping = false;
         }
         if (b.vy <= 0) this.jumping = false;
-        b.vy = Math.max(-toCells(TERMINAL_SPEED_M_S), b.vy - GRAVITY * (b.vy < 0 ? FALL_GRAVITY_FACTOR : 1) * dt);
+        // Air drag grows with the square of the speed and balances gravity at terminal speed.
+        const fast = b.vy / toCells(TERMINAL_SPEED_M_S);
+        b.vy = Math.max(-toCells(TERMINAL_SPEED_M_S), b.vy - GRAVITY * (b.vy < 0 ? FALL_GRAVITY_FACTOR * (1 - fast * fast) : 1) * dt);
         if (this.glide && input.jump && b.vy < -toCells(GLIDE_FALL_M_S)) b.vy = -toCells(GLIDE_FALL_M_S);
         if (gliding && b.vy < -toCells(WINGS_FALL_M_S)) b.vy = -toCells(WINGS_FALL_M_S);
         // Rocket Boots: once the jumps are spent and the rise is over, holding jump burns fuel to climb.
@@ -269,8 +284,21 @@ export class Player {
     this.stepOffset *= Math.max(0, 1 - dt / STEP_SMOOTH_S);
   }
 
-  private move(dt: number, boxAt: BoxAt, step: number): void {
+  private move(dt: number, boxAt: BoxAt, step: number): MoveResult {
     const r = moveBody(this.body, dt, boxAt, step);
     this.stepOffset += r.stepped;
+    return r;
+  }
+
+  /** Height of the ledge over the wall just swum into, if it is within reach and the body fits up there; else null. */
+  private ledge(hit: MoveResult, wx: number, wz: number, boxAt: BoxAt): number | null {
+    const b = this.body, dx = hit.hitX ? Math.sign(wx) * 0.3 : 0, dz = hit.hitZ ? Math.sign(wz) * 0.3 : 0;
+    if (dx === 0 && dz === 0) return null;
+    // Heights are tried in eighths of a cell, on the grid ledges lie on (slabs, snow layers).
+    for (let y = Math.ceil(b.y * 8) / 8; y <= b.y + toCells(CLIMB_OUT_M); y += 1 / 8) {
+      if (overlapsSolid({ ...b, y }, boxAt)) return null;
+      if (!overlapsSolid({ ...b, x: b.x + dx, y, z: b.z + dz }, boxAt)) return y;
+    }
+    return null;
   }
 }

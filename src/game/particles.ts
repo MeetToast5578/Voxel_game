@@ -1,4 +1,5 @@
 import { GRAVITY_M_S2, toCells } from '../config';
+import { solidAt, type BoxAt } from './collision';
 
 /** A bit of a broken block: the block's state (for its tile), position and velocity in cells, seconds left. */
 export interface Particle {
@@ -31,7 +32,8 @@ export class Particles {
     }
   }
 
-  update(dt: number): void {
+  /** Bits fall, bounce a little off the ground and stop at walls. One that starts inside a block (while it is mined) flies out freely. */
+  update(dt: number, boxAt: BoxAt = () => 0): void {
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i]!;
       if ((p.life -= dt) <= 0) {
@@ -39,9 +41,16 @@ export class Particles {
         continue;
       }
       p.vy -= GRAVITY * dt;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.z += p.vz * dt;
+      const nx = p.x + p.vx * dt, ny = p.y + p.vy * dt, nz = p.z + p.vz * dt, free = !solidAt(boxAt, p.x, p.y, p.z);
+      if (free && solidAt(boxAt, p.x, ny, p.z)) {
+        p.vy *= -0.3;
+        p.vx *= 0.6;
+        p.vz *= 0.6;
+      } else p.y = ny;
+      if (free && solidAt(boxAt, nx, p.y, p.z)) p.vx = 0;
+      else p.x = nx;
+      if (free && solidAt(boxAt, p.x, p.y, nz)) p.vz = 0;
+      else p.z = nz;
     }
   }
 }

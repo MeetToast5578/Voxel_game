@@ -3,6 +3,28 @@
 The newest version comes first. `npm run check` fails if the version at the top here is not the one in
 `package.json`, so the two are changed together.
 
+## 0.14.0 — 2026-12-22
+
+Physics: water you can dive in and climb out of, and bodies that behave. The full plan is in `docs/physics-plan.md`.
+
+- **Swimming:** crouch dives, jump rises, and under water you swim where you look. Sprint swims harder. Swimming
+  against a bank pulls you out, up to one block above the water.
+- **Shallow water** is waded and jumped in instead of swum in. Rivers carry you at their own speed.
+- **Lava** is thick: you float high in it and move slowly.
+- **Falls:** a puddle no longer saves you; water must be deep enough to slow you down. Creatures are hurt by falls too
+  (not pets, bosses, or those that fly, hop or climb).
+- **Momentum:** a jump carries on when you let go of the keys, ice is slippery, and bites and arrows throw you back.
+- **Sand and gravel** fall as smooth moving blocks that speed up on the way down. A whole column comes down together,
+  splashes and sinks in water, hurts what it lands on, and keeps falling after a save and reload.
+- **Boats** have weight: they take time to speed up, glide on, come about slowly and rock on the water. Stepping out puts
+  you on the bank if one is near, and the boat stays and drifts with the current. Right-click it to get in, hit it to
+  take it back. Ramming a bank at full speed cracks the hull. A boat now needs water two blocks wide.
+- **Creatures** push apart instead of standing in each other, drift with currents and climb out of water.
+  They slide on ice, and float in lava instead of dropping through it. Slimes can swim out of water.
+- **Dropped items** float or sink by weight and drift downstream. Arrows hit the real shape of slabs and doors and are
+  stopped by water. Bits of broken blocks land on the ground.
+- Fixed: ladders under water could not be climbed, and a fire stopped burning for ever once a world was reloaded.
+
 ## 0.13.0 — 2026-12-22
 
 A visual pass over the whole world, in the Woodland & Ember direction: cool woodland, warm fires.

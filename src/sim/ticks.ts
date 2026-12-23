@@ -103,7 +103,7 @@ export class TickScheduler {
   load(ticks: unknown): void {
     if (!Array.isArray(ticks)) return;
     for (const t of ticks) {
-      if (!Array.isArray(t) || t.length !== 5 || !t.every((v) => Number.isSafeInteger(v)) || t[3] < 0 || t[3] > 3) continue;
+      if (!Array.isArray(t) || t.length !== 5 || !t.every((v) => Number.isSafeInteger(v)) || t[3] < 0 || t[3] > TickKind.Fire) continue;
       const [x, y, z, kind, delay] = t as SavedTick;
       const key = chunkKey(toChunk(x), toChunk(y), toChunk(z));
       const list = this.dormant.get(key) ?? [];

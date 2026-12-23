@@ -74,7 +74,9 @@ export const WALK_SPEED_M_S = 4.3;
 /** Crouching walks at this share of the walking speed; ladders are climbed at CLIMB_SPEED_M_S. */
 export const CROUCH_FACTOR = 0.3;
 export const CLIMB_SPEED_M_S = 2.4;
-/** How hard flowing water pushes a swimmer along (m/s²). */
+/** Speed of flowing water (m/s): it carries a swimmer along at this pace. Rivers run at a share of it. */
+export const CURRENT_M_S = 2.5;
+/** How hard flowing water pushes a creature or a dropped item along (m/s²). */
 export const CURRENT_ACCEL_M_S2 = 6;
 export const SPRINT_SPEED_M_S = 6;
 export const GRAVITY_M_S2 = 28;
@@ -86,7 +88,11 @@ export const JUMP_BUFFER_S = 0.12;
 export const TERMINAL_SPEED_M_S = 50;
 /** How quickly velocity reaches the target speed, per second, on the ground and in the air. */
 export const GROUND_ACCEL = 30;
-export const AIR_ACCEL = 12;
+export const AIR_ACCEL = 6;
+/** With no key held in the air a body keeps going: only this share of its speed is lost per second. */
+export const AIR_DRIFT = 0.4;
+/** Share of the usual grip that feet have on ice. */
+export const ICE_GRIP = 0.08;
 /** Gravity is this much stronger while falling: a snappy arc instead of a floaty one. Jump height is unchanged. */
 export const FALL_GRAVITY_FACTOR = 1.4;
 /** Letting go of jump while rising keeps this share of the upward speed: tap for a hop, hold for a full jump. */
@@ -104,14 +110,45 @@ export const MOUSE_SENSITIVITY = 0.0025;
 
 // ---- Swimming: buoyancy and quadratic drag ----
 export const WATER_DENSITY = 1000;
-/** The body floats with about 80% under water. */
+export const LAVA_DENSITY = 3100;
+/** At rest the body floats with about 80% under water. */
 export const PLAYER_DENSITY = 800;
+/** Wholly under water it is nearly weightless: buoyancy beats gravity by this share only, so it drifts up slowly.
+ * Lava, three times as dense, pushes harder. */
+export const DIVE_LIFT = 0.04, LAVA_LIFT = 0.3;
 /** Quadratic drag in water, a = -k |v| v, in 1/m. */
 export const WATER_DRAG_PER_M = 0.9;
-export const SWIM_THRUST_M_S2 = 6;
-export const SWIM_UP_M_S2 = 6;
-/** A boat's top speed on water; on land it drags at a tenth of that. */
-export const BOAT_SPEED_M_S = 8;
+/** Extra drag on rising and sinking (per second), so a floating body settles instead of bobbing on. */
+export const WATER_BOB_DRAG = 1.5;
+/** Extra drag in lava, in every direction (per second). */
+export const LAVA_DRAG = 2;
+/** Strength of the stroke; the sprint key swims this many times harder. */
+export const SWIM_THRUST_M_S2 = 5;
+export const SWIM_SPRINT = 1.7;
+/** Looking down at least this steeply (radians) while swimming forward leaves the surface; under water every look steers. */
+export const DIVE_PITCH = 0.6;
+/** Standing with less than this share of the body in water, one walks and jumps (slower) instead of swimming. */
+export const WADE_MAX = 0.7;
+/** The highest ledge, measured from the feet, a swimmer pulls out onto, and how fast. A floating body's feet hang 1.4 m
+ * down, so this reaches a bank one block above the water but not two. */
+export const CLIMB_OUT_M = 2.2;
+export const CLIMB_OUT_M_S = 3.5;
+/** How fast a current carries someone standing in it, at full depth. */
+export const WADE_DRIFT_M_S = 1.5;
+/** A boat's top speed on water; on land it drags at this share of that. */
+export const BOAT_SPEED_M_S = 8, BOAT_LAND_SPEED = 0.1;
+/** The hull in cells: half its width, its height, and how high its floor lies over its underside. */
+export const BOAT_HALF_WIDTH = 0.7, BOAT_HEIGHT = 0.6, BOAT_FLOOR = 0.4;
+/** Empty it floats high; with a rider it sits deeper. The floor stays over the water. */
+export const BOAT_DENSITY = 300, BOAT_LOADED_DENSITY = 500;
+/** How fast a boat takes on speed and loses it along the keel, and how fast it loses it across the keel (per second). */
+export const BOAT_GLIDE = 0.6, BOAT_KEEL = 3;
+/** How briskly the bow comes round: at most half this many radians per second. */
+export const BOAT_TURN = 2.5;
+/** A hit above this speed (m/s) cracks the hull, by this share of it per m/s over. */
+export const BOAT_HIT_SPEED_M_S = 5, BOAT_CRACK_PER_M_S = 0.12;
+/** Most boats in a world. */
+export const BOAT_CAP = 64;
 
 // ---- Saving ----
 export const AUTOSAVE_S = 30;
@@ -122,8 +159,14 @@ export const SIM_HZ = 20;
 /** How fast fluids spread, one cell per (cell size / speed) seconds. */
 export const WATER_FLOW_M_S = 3;
 export const LAVA_FLOW_M_S = 0.5;
-/** Seconds a sand or gravel cell waits before dropping one cell. */
+/** Seconds loose sand or gravel waits before it lets go. */
 export const FALL_DELAY_S = 0.05;
+/** Most falling blocks at once (the rest of a bigger collapse waits its turn), and the drag of water on one (per second). */
+export const FALLING_CAP = 256, FALLING_WATER_DRAG = 5;
+/** A falling block hurts above this speed (m/s), by this much per m/s over it, and each body at most this often (s). */
+export const FALLING_HIT_SPEED_M_S = 4, FALLING_HIT_PER_M_S = 0.5, FALLING_HIT_REST_S = 0.5;
+/** How long a landed block is still drawn, while the terrain's mesh catches up. */
+export const FALLING_SHOW_S = 0.25;
 /** Random updates per loaded chunk per simulation tick (grass, leaves), within the simulation distance. */
 export const RANDOM_TICKS_PER_CHUNK = 3;
 /** Chance a random tick on open lit grass grows a plant on it (tall grass or a flower). */
@@ -365,6 +408,8 @@ export const DROP_PICKUP_M = 1.5;
 export const DROP_PICKUP_DELAY_S = 1;
 export const DROP_LIFETIME_S = 300;
 export const DROP_CAP = 256;
+/** Drag of water on a dropped item (per second), and on arrows (per meter). */
+export const DROP_WATER_DRAG = 6, ARROW_WATER_DRAG_PER_M = 0.6;
 /** Speed (m/s) of an item thrown with Q. */
 export const DROP_THROW_M_S = 5;
 
@@ -456,6 +501,10 @@ export const PLAYER_ATTACK_COOLDOWN_S = 0.6;
 export const CAMPFIRE_COOK_S = 20;
 export const CAMPFIRE_SLOTS = 4;
 export const KNOCKBACK_M_S = 5;
+/** The player is heavier than most of what they fight: how far a blow throws them back and up (m/s). */
+export const PLAYER_KNOCK_M_S = 4, PLAYER_KNOCK_UP_M_S = 2.5;
+/** How hard bodies that overlap push each other apart (m/s²). */
+export const CROWD_PUSH_M_S2 = 24;
 
 // ---- Building (creative) ----
 /** Largest box fill, along each side. */

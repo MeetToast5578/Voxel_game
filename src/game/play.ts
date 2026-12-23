@@ -1,6 +1,6 @@
-import { RAID_FROM_M, RAID_MIN_HOMES, RAID_SHARE, RAID_SIZE, DEPTHS_TOP_M, METEOR_CHANCE, NIGHT_GROWTH_MAX, NIGHT_GROWTH_PER_DAY, ARROW_KINDS, BOOMERANG_DAMAGE, BOOMERANG_OUT_S, BOOMERANG_SPEED_M_S, EMBER_BURN_S, HAMMER_DAMAGE, HAMMER_SLOW, KNIFE_DAMAGE, KNIFE_SPEED_M_S, SPEAR_ARC_RAD, SPEAR_DAMAGE, SPEAR_REACH, EVENTS_FROM_DAY, RED_NIGHT_CHANCE, SLIME_RAIN_CHANCE, SLIME_RAIN_EVERY_S, SLIME_RAIN_KILLS, HOOK_RANGE_M, TIER_DAMAGE, ARMOUR_CAP, ARMOUR_PER_POINT, MAX_HEALTH, ACCESSORY_SLOTS, AXE_ARC_RAD, CRIT_CHANCE, CRIT_FACTOR, KNOCKBACK_FACTOR, SWORD_ARC_RAD, LIGHTNING_DAMAGE, LIGHTNING_REACH_M, FISH_MAX_S, FISH_MIN_S, BLOCK_SIZE_M, ARROW_DAMAGE, ARROW_SPEED_M_S, BOLT_SPEED_M_S, BOW_DRAW_S, AXE_DAMAGE, BUILD_CELLS_PER_TICK, CAMPFIRE_COOK_S, CAMPFIRE_SLOTS, DIFFICULTY, PLAYER_ATTACK_COOLDOWN_S, SWORD_DAMAGE, type Difficulty, BUILD_MAX_M, DROP_PICKUP_DELAY_S, DROP_THROW_M_S, HAND_DAMAGE, REACH_M, REPEAT_S, TOOL_DAMAGE, UNDO_STEPS, cells, toCells } from '../config';
+import { RAID_FROM_M, RAID_MIN_HOMES, RAID_SHARE, RAID_SIZE, DEPTHS_TOP_M, METEOR_CHANCE, NIGHT_GROWTH_MAX, NIGHT_GROWTH_PER_DAY, ARROW_KINDS, BOOMERANG_DAMAGE, BOOMERANG_OUT_S, BOOMERANG_SPEED_M_S, EMBER_BURN_S, HAMMER_DAMAGE, HAMMER_SLOW, KNIFE_DAMAGE, KNIFE_SPEED_M_S, SPEAR_ARC_RAD, SPEAR_DAMAGE, SPEAR_REACH, EVENTS_FROM_DAY, RED_NIGHT_CHANCE, SLIME_RAIN_CHANCE, SLIME_RAIN_EVERY_S, SLIME_RAIN_KILLS, HOOK_RANGE_M, TIER_DAMAGE, ARMOUR_CAP, ARMOUR_PER_POINT, MAX_HEALTH, ACCESSORY_SLOTS, AXE_ARC_RAD, CRIT_CHANCE, CRIT_FACTOR, KNOCKBACK_FACTOR, SWORD_ARC_RAD, LIGHTNING_DAMAGE, LIGHTNING_REACH_M, FISH_MAX_S, FISH_MIN_S, BLOCK_SIZE_M, BOAT_FLOOR, BOAT_HEIGHT, BOAT_LOADED_DENSITY, WATER_DENSITY, ARROW_DAMAGE, ARROW_SPEED_M_S, BOLT_SPEED_M_S, BOW_DRAW_S, AXE_DAMAGE, BUILD_CELLS_PER_TICK, CAMPFIRE_COOK_S, CAMPFIRE_SLOTS, DIFFICULTY, PLAYER_ATTACK_COOLDOWN_S, SWORD_DAMAGE, type Difficulty, BUILD_MAX_M, DROP_PICKUP_DELAY_S, DROP_THROW_M_S, HAND_DAMAGE, REACH_M, REPEAT_S, TOOL_DAMAGE, UNDO_STEPS, cells, toCells } from '../config';
 import { bagLoot, lootOf, type Creature, type Creatures } from '../creatures/creatures';
-import { AIR, BLOCKS, POTIONS, SET_BONUSES, SOLID, type BlockType } from '../engine/blocks';
+import { AIR, BLOCKS, fluidHeight16, POTIONS, SET_BONUSES, SOLID, type BlockType } from '../engine/blocks';
 import type { World } from '../engine/world';
 import { COLLISION, FULL } from './collision';
 import { craft, type Craft, type Station } from './crafting';
@@ -10,7 +10,8 @@ import { newFurnace, tickFurnace, type FurnaceState } from './furnace';
 import type { Input } from './input';
 import { clickSlot, HOTBAR_SIZE, insertStack, Inventory, moveStack, takeOutput, type ItemStack } from './inventory';
 import { breakSeconds, dropsOf, wearTool } from './mining';
-import { overlapsSolid } from './physics';
+import { moveBody, overlapsSolid, type Body, type WaterAt } from './physics';
+import { Boats, type Boat } from './boats';
 import type { Player } from './player';
 import { raycast, TARGET, type RayHit } from './raycast';
 import { Survival } from './survival';
@@ -419,7 +420,7 @@ export class Play {
     if (input.consume('slotNext')) this.select((this.inventory.selected + 1) % 9);
     if (input.consume('slotPrev')) this.select((this.inventory.selected + 8) % 9);
     if (input.consume('drop')) this.throwHeld(player);
-    if (this.boating && input.descend) this.leaveBoat(player);
+    if (player.boat && (input.descend || player.flying)) this.leaveBoat(player);
     const [dx, dy, dz] = player.direction();
     const b = player.body;
     this.feet = [b.x, b.y, b.z];
@@ -452,6 +453,7 @@ export class Play {
       }
     }
     const clicked = input.consume('break');
+    if (clicked && this.takeBoat(player)) return;
     if (clicked && this.creatures && this.attack(b.x, player.eyeY, b.z, dx, dy, dz)) return;
     if (input.breaking && this.target) this.record(() => this.dig(dt, clicked, roll));
     else {
@@ -838,11 +840,31 @@ export class Play {
     for (const c of [...(this.creatures?.list ?? [])]) if (near(c.body)) this.creatures!.damage(c, LIGHTNING_DAMAGE * 2, x, z);
   }
 
-  /** Riding a boat (saved; the player's body follows it). */
-  boating = false;
+  readonly boats = new Boats();
+  /** What the save says about the boat the player sat in: its place in the list, or true in saves from before boats stayed in the world. */
+  private savedRide: unknown = -1;
+
+  /** The empty boat in view, nearer than any wall or creature, and how far off it is. */
+  boatInView(player: Player): { boat: Boat; distance: number } | null {
+    const ray = [player.body.x, player.eyeY, player.body.z, ...player.direction()] as [number, number, number, number, number, number];
+    const hit = this.boats.raycast(...ray, Math.min(toCells(REACH_M), this.wallDistance()));
+    return hit && !this.creatures?.raycast(...ray, hit.distance) ? hit : null;
+  }
+
+  /** Sits the player in a boat, if there is room for them there. */
+  private ride(player: Player, boat: Boat): boolean {
+    const height = BOAT_FLOOR + player.body.height;
+    if (overlapsSolid({ ...boat.body, height }, (x, y, z) => COLLISION[this.world.get(x, y, z)]!)) return false;
+    boat.body.height = height;
+    this.boats.ridden = player.boat = boat;
+    player.flying = false;
+    player.hook = null;
+    player.sit(boat);
+    return true;
+  }
 
   /** Right click with a boat on water in view: put it in and get in. */
-  private board(player: Player): void {
+  private launch(player: Player): void {
     const [dx, dy, dz] = player.direction(), b = player.body;
     const hit = raycast(b.x, player.eyeY, b.z, dx, dy, dz, toCells(REACH_M), (x, y, z) => {
       const s = this.world.get(x, y, z);
@@ -852,19 +874,79 @@ export class Play {
       this.toast('Put the boat on the surface of water.', 2);
       return;
     }
-    this.consumeHeld();
-    this.boating = player.boating = true;
-    Object.assign(b, { x: hit.x + 0.5, y: hit.y + 1, z: hit.z + 0.5, vx: 0, vy: 0, vz: 0 });
-    this.toast('Crouch to step out of the boat.', 3);
-    this.events.sound('place');
+    const y = hit.y + fluidHeight16(this.world.get(hit.x, hit.y, hit.z)) / 16 - (BOAT_HEIGHT * BOAT_LOADED_DENSITY) / WATER_DENSITY;
+    const boat = this.boats.add(0, y, 0, player.yaw);
+    if (!boat) {
+      this.toast('There are too many boats in this world: take one back first.', 3);
+      return;
+    }
+    // Off the middle of the cell when a bank is right beside it.
+    for (const ox of [0.5, 0.25, 0.75]) for (const oz of [0.5, 0.25, 0.75]) {
+      Object.assign(boat.body, { x: hit.x + ox, z: hit.z + oz });
+      if (!this.ride(player, boat)) continue;
+      this.consumeHeld();
+      this.toast('Crouch to step out of the boat.', 3);
+      this.events.sound('place');
+      return;
+    }
+    this.boats.remove(boat);
+    this.toast('There is no room for the boat here.', 2);
   }
 
-  /** Steps out of the boat; in survival it goes back in the inventory. */
+  /** Steps out of the boat, which stays in the world: onto the bank if one is near (first where the player looks), else over the side. */
   leaveBoat(player: Player): void {
-    if (!this.boating) return;
-    this.boating = player.boating = false;
-    const b = player.body;
-    if (this.mode === 'survival') this.give({ state: BOAT, count: 1 }, b.x, b.y + 1, b.z);
+    const boat = player.boat;
+    if (!boat) return;
+    boat.body.height = BOAT_HEIGHT;
+    this.boats.ridden = player.boat = null;
+    const b = player.body, solid: BoxAt = (x, y, z) => COLLISION[this.world.get(x, y, z)]!;
+    b.vx = b.vy = b.vz = 0;
+    if (player.flying) return;
+    for (const turn of [0, 1, -1, 2, -2, 3, -3, 4]) {
+      const a = player.yaw + (turn * Math.PI) / 4, to: Body = { ...b, vx: -Math.sin(a) * 1.8, vy: 1.2, vz: -Math.cos(a) * 1.8 };
+      const over = moveBody(to, 1, solid);
+      to.vx = to.vz = 0;
+      to.vy = -2;
+      if (over.hitX || over.hitZ || !moveBody(to, 1, solid).hitY) continue;
+      Object.assign(b, { x: to.x, y: to.y, z: to.z });
+      return;
+    }
+  }
+
+  /** Left click on an empty boat takes it back, and mends it. */
+  private takeBoat(player: Player): boolean {
+    const hit = this.boatInView(player);
+    if (!hit) return false;
+    this.boats.remove(hit.boat);
+    if (this.mode === 'survival') this.give({ state: BOAT, count: 1 }, hit.boat.body.x, hit.boat.body.y + 0.5, hit.boat.body.z);
+    this.repeat = REPEAT_S;
+    this.events.sound('break');
+    this.swings++;
+    this.version++;
+    return true;
+  }
+
+  /** Drifts the empty boats and breaks up the ones that hit something too hard. */
+  tickBoats(dt: number, player: Player, boxAt: BoxAt, waterAt: WaterAt, currentAt: (x: number, y: number, z: number) => readonly [number, number, number] | null): void {
+    for (const boat of this.boats.update(dt, boxAt, waterAt, currentAt, (x, y, z) => this.world.isLoaded(x, y, z))) {
+      const { x, y, z } = boat.body, ridden = boat === player.boat;
+      this.particles.burst(S('planks'), x, y + 0.3, z);
+      this.events.sound('break', 1, 0.7);
+      if (boat.hull > 0) {
+        if (ridden) this.toast(`The hull cracks: ${Math.ceil(boat.hull * 100)}% of it holds.`, 3);
+        continue;
+      }
+      if (ridden) this.leaveBoat(player);
+      this.boats.remove(boat);
+      if (this.mode === 'survival') this.drop({ state: S('planks'), count: 3 }, x, y + 0.5, z);
+      if (ridden) this.toast('The boat breaks up!', 3);
+    }
+  }
+
+  /** After loading: sits the player back in the boat they were saved in. */
+  resumeBoat(player: Player): void {
+    const b = player.body, boat = this.savedRide === true ? this.boats.add(b.x, b.y - BOAT_FLOOR, b.z, player.yaw) : this.boats.list[Number(this.savedRide)];
+    if (boat) this.ride(player, boat);
   }
 
   /** Shows `text` on screen for a few seconds. */
@@ -1002,7 +1084,7 @@ export class Play {
   }
 
   /** Flies every arrow and bolt; hits hurt creatures or the player, and the player's arrows that miss can be picked up. */
-  tickProjectiles(dt: number, boxAt: BoxAt, player: Player): void {
+  tickProjectiles(dt: number, boxAt: BoxAt, player: Player, waterAt?: WaterAt): void {
     const creatures = this.creatures;
     // A boomerang turns back after a moment and flies home; caught when it reaches the player.
     for (const p of [...this.projectiles.list]) {
@@ -1013,7 +1095,7 @@ export class Play {
     }
     if (this.boomerangOut && !this.projectiles.list.some((p) => p.item === 'boomerang')) this.boomerangOut = false;
     const hits = this.projectiles.update(dt, boxAt, (fromPlayer) => (fromPlayer ? creatures?.list.map((c) => c.body) ?? []
-      : this.mode === 'survival' && !this.survival.dead ? [player.body] : []));
+      : this.mode === 'survival' && !this.survival.dead ? [player.body] : []), waterAt);
     for (const h of hits) {
       const p = h.p;
       if (p.magic && this.visualEvents.length < 64) this.visualEvents.push({ kind: 'sparks', x: p.x, y: p.y, z: p.z });
@@ -1030,6 +1112,7 @@ export class Play {
         if (p.item === 'ice') this.survival.addEffect('slowed', 4);
         if (p.item === 'stinger' && !this.bonus.antivenom) this.survival.addEffect('poisoned', 5);
         if (p.item === 'ember_crystal' && !this.bonus.fireproof) this.survival.burning = Math.max(this.survival.burning, 4);
+        player.knock(p.vx, p.vz);
         this.survival.hurt(this.protect(p.damage * DIFFICULTY[this.difficulty].damage), `shot by a ${(p.by ?? 'skulker').toLowerCase()}`);
         this.version++;
         continue;
@@ -1226,13 +1309,18 @@ export class Play {
         this.openWorkshop('trade',`mob:${hit.creature.id}`);return;
       }
     }
+    const boat = player.boat ? null : this.boatInView(player);
+    if (boat) {
+      this.toast(this.ride(player, boat.boat) ? 'Crouch to step out of the boat.' : 'There is no room to sit in the boat here.', 3);
+      return;
+    }
     if (this.useBucket(player)) return;
     if (this.held?.state === ROD) {
       this.castRod(player);
       return;
     }
-    if (this.held?.state === BOAT && !this.boating) {
-      this.board(player);
+    if (this.held?.state === BOAT && !player.boat) {
+      this.launch(player);
       return;
     }
     if (this.feedCreature(player)) return;
@@ -1872,7 +1960,7 @@ export class Play {
       challenge: this.challenge, decorations: this.decorations.save(), mode: this.mode, difficulty: this.difficulty, hints: this.hints.save(), inventory: this.inventory.save(), selected: this.inventory.selected, drops: this.drops.save(),
       health: this.survival.health, maxHealth: this.survival.maxHealth, hunger: this.survival.hunger, air: this.survival.air, effects: { ...this.survival.effects }, burning: this.survival.burning, bodyC: this.survival.temperature.coreC, spawn: this.spawn,
       furnaces: [...this.furnaces].map(([k, f]) => [k, s(f.input), s(f.fuel), s(f.output), f.burn, f.progress]),
-      chestNames: [...this.chestNames], waystones: [...this.waystones], markers: this.markers, quests: [...this.quests], questsDone: [...this.questsDone], event: this.event, eventKills: this.eventKills, wardenHealth: [...this.wardenHealth], homes: [...this.homes.values()].map((h) => [h.x, h.y, h.z, h.yaw, h.who]), journal: this.journal.save(), seen: [...this.seen], bestiary: [...this.bestiary].map(([k, e]) => [k, e.kills, [...e.drops]]), stats: this.stats, biomesSeen: [...this.biomesSeen], deepestM: this.deepestM, found: [...this.found], beaconLit: this.beaconLit, endingSeen: this.endingSeen, boating: this.boating,
+      chestNames: [...this.chestNames], waystones: [...this.waystones], markers: this.markers, quests: [...this.quests], questsDone: [...this.questsDone], event: this.event, eventKills: this.eventKills, wardenHealth: [...this.wardenHealth], homes: [...this.homes.values()].map((h) => [h.x, h.y, h.z, h.yaw, h.who]), journal: this.journal.save(), seen: [...this.seen], bestiary: [...this.bestiary].map(([k, e]) => [k, e.kills, [...e.drops]]), stats: this.stats, biomesSeen: [...this.biomesSeen], deepestM: this.deepestM, found: [...this.found], beaconLit: this.beaconLit, endingSeen: this.endingSeen, boats: this.boats.save(), boating: this.boats.ridden ? this.boats.list.indexOf(this.boats.ridden) : -1,
       armour: this.armour.map((a) => (a ? [BLOCKS.stateName(a.state), 1, a.wear ?? 0, a.upgrade ?? 0] : null)),
       accessories: this.accessories.map((a) => (a ? [BLOCKS.stateName(a.state), 1] : null)),
       campfires: [...this.campfires].map(([k, c]) => [k, c.map(([st, left]) => [BLOCKS.stateName(st), left])]),
@@ -1889,7 +1977,8 @@ export class Play {
     if (typeof p.difficulty === 'string' && p.difficulty in DIFFICULTY) this.difficulty = p.difficulty as Difficulty;
     this.decorations.load(p.decorations);
     this.hints.load(p.hints);
-    this.boating = p.boating === true;
+    this.boats.load(p.boats);
+    this.savedRide = p.boating;
     this.inventory.load(p.inventory);
     this.drops.load(p.drops);
     this.inventory.selected = Math.max(0, Math.min(8, Math.floor(num(p.selected, 0))));

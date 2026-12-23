@@ -1,6 +1,6 @@
-import { GRAVITY_M_S2, PROJECTILE_LIFE_S, toCells } from '../config';
-import type { BoxAt } from './collision';
-import type { Body } from './physics';
+import { ARROW_WATER_DRAG_PER_M, BLOCK_SIZE_M, GRAVITY_M_S2, PROJECTILE_LIFE_S, toCells } from '../config';
+import { solidAt, type BoxAt } from './collision';
+import type { Body, WaterAt } from './physics';
 
 /** An arrow or bolt in flight, in cells and cells per second. */
 export interface Projectile {
@@ -26,7 +26,8 @@ export interface Projectile {
 export type ProjectileHit = { kind: 'body'; body: Body; p: Projectile } | { kind: 'ground'; p: Projectile };
 
 const GRAVITY = toCells(GRAVITY_M_S2);
-const SUBSTEP = 0.25;
+/** Shorter than the thinnest thing to hit, a door's panel. */
+const SUBSTEP = 0.15;
 
 /** Whether point (x, y, z) is inside body `b`, grown by `pad` cells. */
 const inside = (b: Body, x: number, y: number, z: number, pad: number) =>
@@ -43,14 +44,22 @@ export class Projectiles {
 
   /**
    * Moves every projectile by dt; returns what each hit. `targets` gives the bodies a projectile can hit (by who shot
-   * it). The step is cut into pieces no longer than a quarter cell, so nothing passes through a thin target.
+   * it). The step is cut into short pieces, so nothing passes through a thin target. Water slows arrows quickly.
    */
-  update(dt: number, boxAt: BoxAt, targets: (fromPlayer: boolean) => readonly Body[]): ProjectileHit[] {
+  update(dt: number, boxAt: BoxAt, targets: (fromPlayer: boolean) => readonly Body[], waterAt: WaterAt = () => 0): ProjectileHit[] {
     const hits: ProjectileHit[] = [];
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i]!;
       p.age += dt;
-      if (!p.magic) p.vy -= GRAVITY * dt;
+      if (!p.magic) {
+        p.vy -= GRAVITY * dt;
+        if (waterAt(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z))) {
+          const drag = 1 / (1 + ARROW_WATER_DRAG_PER_M * BLOCK_SIZE_M * Math.hypot(p.vx, p.vy, p.vz) * dt);
+          p.vx *= drag;
+          p.vy *= drag;
+          p.vz *= drag;
+        }
+      }
       const steps = Math.max(1, Math.ceil((Math.hypot(p.vx, p.vy, p.vz) * dt) / SUBSTEP));
       let hit: ProjectileHit | null = null;
       for (let s = 0; s < steps && !hit; s++) {
@@ -59,7 +68,7 @@ export class Projectiles {
         p.z += (p.vz * dt) / steps;
         const body = targets(p.fromPlayer).find((b) => inside(b, p.x, p.y, p.z, 0.1));
         if (body) hit = { kind: 'body', body, p };
-        else if (boxAt(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)) !== 0) hit = { kind: 'ground', p };
+        else if (solidAt(boxAt, p.x, p.y, p.z)) hit = { kind: 'ground', p };
       }
       if (hit) hits.push(hit);
       if (hit || p.age > PROJECTILE_LIFE_S) this.list.splice(i, 1);

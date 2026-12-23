@@ -58,6 +58,8 @@ export interface WorldMeta {
   creatures?: unknown;
   /** Unloaded chunks with growing crops and when they unloaded; checked when loaded. */
   growth?: unknown;
+  /** Sand and gravel in mid-air. */
+  falling?: unknown;
   /** The map's record of the land seen, as [rx, rz, base64]; checked when loaded. */
   atlas?: unknown;
 }
@@ -101,6 +103,7 @@ export function parseMeta(value: unknown): WorldMeta | null {
     ...(typeof m.play === 'object' && m.play !== null ? { play: m.play } : {}),
     ...(Array.isArray(m.creatures) ? { creatures: m.creatures } : {}),
     ...(Array.isArray(m.growth) ? { growth: m.growth } : {}),
+    ...(Array.isArray(m.falling) ? { falling: m.falling } : {}),
     ...(Array.isArray(m.atlas) ? { atlas: m.atlas } : {}),
   };
 }
