@@ -11,6 +11,8 @@ export interface Particle {
   vy: number;
   vz: number;
   life: number;
+  /** A falling leaf: it sinks slowly, swaying. */
+  leaf?: boolean;
 }
 
 const GRAVITY = toCells(GRAVITY_M_S2);
@@ -32,6 +34,11 @@ export class Particles {
     }
   }
 
+  /** A leaf of `state` lets go at (x, y, z). */
+  leaf(state: number, x: number, y: number, z: number, rand = Math.random): void {
+    if (this.list.length < CAP) this.list.push({ state, x, y, z, vx: 0, vy: 0, vz: 0, life: 5 + rand() * 4, leaf: true });
+  }
+
   /** Bits fall, bounce a little off the ground and stop at walls. One that starts inside a block (while it is mined) flies out freely. */
   update(dt: number, boxAt: BoxAt = () => 0): void {
     for (let i = this.list.length - 1; i >= 0; i--) {
@@ -40,7 +47,11 @@ export class Particles {
         this.list.splice(i, 1);
         continue;
       }
-      p.vy -= GRAVITY * dt;
+      if (p.leaf) {
+        p.vy = -1.3 + 0.5 * Math.sin(p.life * 3.1);
+        p.vx = 0.9 * Math.sin(p.life * 2.3);
+        p.vz = 0.9 * Math.cos(p.life * 1.7);
+      } else p.vy -= GRAVITY * dt;
       const nx = p.x + p.vx * dt, ny = p.y + p.vy * dt, nz = p.z + p.vz * dt, free = !solidAt(boxAt, p.x, p.y, p.z);
       if (free && solidAt(boxAt, p.x, ny, p.z)) {
         p.vy *= -0.3;

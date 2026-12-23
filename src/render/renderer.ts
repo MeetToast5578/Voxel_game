@@ -7,7 +7,8 @@ import { Horizon } from './horizon';
 import { skyTint } from './lighting';
 import { Precipitation } from './precipitation';
 import { Sky } from './sky';
-import { terrainMaterial } from './terrainMaterial';
+import { keyLight, SunShadow } from './sunlight';
+import { shadowMaterial, terrainMaterial } from './terrainMaterial';
 import { TILE_NAMES, TILE_SIZE, tilePixels } from './tilePixels';
 
 // Colors are written and shown as given (gamma space); the terrain shader does no color conversion either.
@@ -48,6 +49,7 @@ export class Renderer {
   readonly clouds: Clouds;
   readonly precipitation: Precipitation;
   readonly horizon: Horizon;
+  readonly shadow: SunShadow;
   private viewCells = 192;
 
   constructor(canvas: HTMLCanvasElement, seed: number, viewCells: number) {
@@ -77,13 +79,24 @@ export class Renderer {
       // Colour of light from the sky, and the direction to the sun (for glints on water).
       skyTint: { value: new THREE.Color(1, 1, 1) },
       sunDir: { value: new THREE.Vector3(0, 1, 0) },
+      // The sun or the moon, whichever is up: its direction and light, and what the rest of the sky gives (sunlight.ts).
+      lightDir: { value: new THREE.Vector3(0, 1, 0) },
+      sunLight: { value: new THREE.Color(0, 0, 0) },
+      skyShare: { value: 1 },
+      shadowMap: { value: null },
+      shadowMatrix: { value: new THREE.Matrix4() },
+      shadowOn: { value: 0 },
+      zenithColor: { value: new THREE.Color() },
       // Where the far terrain takes over from the loaded chunks (cells from the camera).
       hole: { value: 0 },
     };
     this.sky = new Sky(this.scene, seed);
     this.clouds = new Clouds(this.scene, seed, this.uniforms);
     this.precipitation = new Precipitation(this.scene);
-    this.chunks = new ChunkMeshes(this.scene, LAYERS.map((layer) => terrainMaterial(layer, this.uniforms, this.renderer.extensions.has('WEBGL_multi_draw'))));
+    this.shadow = new SunShadow(this.renderer, this.scene, this.uniforms);
+    const multiDraw = this.renderer.extensions.has('WEBGL_multi_draw');
+    this.chunks = new ChunkMeshes(this.scene, LAYERS.map((layer) => terrainMaterial(layer, this.uniforms, multiDraw)),
+      LAYERS.map((layer) => shadowMaterial(layer, this.uniforms, multiDraw)));
     this.horizon = new Horizon(this.scene, this.uniforms, viewCells - HORIZON_OVERLAP);
     this.setViewDistance(viewCells);
     this.resize();
@@ -105,7 +118,12 @@ export class Renderer {
     this.sky.update(this.camera, HORIZON_CELLS * 1.1, a.sun, a.moonPhase, a.cloudCover, a.flash, a.starAngle, a.underwater ? 1 : a.underground);
     skyTint(a.sun[1], a.cloudCover, this.uniforms.skyTint!.value as THREE.Color);
     (this.uniforms.sunDir!.value as THREE.Vector3).set(...a.sun);
-    const open = a.underground < 0.5 && !a.underwater;
+    const open = a.underground < 0.5 && !a.underwater, key = keyLight(a.sun, a.cloudCover, a.moonPhase);
+    (this.uniforms.lightDir!.value as THREE.Vector3).set(...key.dir);
+    (this.uniforms.sunLight!.value as THREE.Color).setRGB(...key.color);
+    this.uniforms.skyShare!.value = key.skyShare;
+    (this.uniforms.zenithColor!.value as THREE.Color).copy(this.sky.zenith);
+    this.shadow.update(this.camera, key, a.underground < 0.98);
     this.clouds.visible = open;
     this.horizon.follow(this.camera.position, this.uniforms.daylight!.value as number, open);
     // Above ground the fog fades into the sky's horizon colour out to the far terrain; under ground it closes in
@@ -151,5 +169,6 @@ export class Renderer {
   render(time: number): void {
     this.uniforms.time!.value = time;
     this.renderer.render(this.scene, this.camera);
+    this.shadow.bind();
   }
 }

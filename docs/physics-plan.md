@@ -21,12 +21,12 @@ floaty with 0.6 m blocks.
 | Jumping | Letting go of the keys stopped you in mid-air | Momentum carries on; keys bend it |
 | Ice | Same grip as stone | Slippery |
 | Blows | Threw creatures back but never the player | Bites and arrows throw the player back too |
-| Creatures | No fall damage; stood inside each other; trapped in water; full grip on ice; fell through lava | Falls hurt them, bodies push apart, currents carry them, they climb out of water, slide on ice and float in lava |
+| Creatures | No fall damage; stood inside each other; trapped in water; full grip on ice; fell through lava | Falls hurt them, bodies push apart, currents carry them, they climb out of water, slide on ice, float in lava, and stop at lava and fire (0.15.0) |
 | Dropped items | Fell through water like air | Float or sink by density and drift downstream |
 | Arrows | Hit the empty half of a slab's cell; ignored water | Hit the real shape; water stops them in a few metres |
 | Block debris | Fell through the floor | Bounces and rests |
 | Sand and gravel | Jumped down one cell at a time at a steady speed, harmlessly | Columns fall together and speed up, splash, hurt what they hit, and survive a save |
-| Boats | Were the player's own body with another speed, and vanished when left | Bodies of their own: buoyancy, a keel, slow turning, cracks from hard hits; left empty they drift and can be boarded again |
+| Boats | Were the player's own body with another speed, and vanished when left | Bodies of their own: buoyancy, a keel, slow turning, cracks from hard hits; left empty they drift, can be boarded again, and push and are pushed (0.15.0) |
 | Fire | A saved fire stopped burning for ever after loading | Goes on burning |
 
 Pets, bosses, and creatures that fly, hop or climb take no fall damage.

@@ -1,7 +1,7 @@
 # Handoff: Voxel Game (MeetToast5578/Voxel_game)
 
-Latest work: 0.13.0 (visuals) and 0.14.0 (physics), merged into `main` at `24c36dc` on 2026-12-23. **Start with the
-last entry in this file.** Versions 0.7.0 to 0.12.5 have no entry here; `CHANGELOG.md` covers them.
+Latest work: 0.15.0 (shadows, water, creature life, hit feel), on 2026-12-23, after 0.13.0 (visuals) and 0.14.0
+(physics). **Start with the last entry in this file.** Versions 0.7.0 to 0.12.5 have no entry here; `CHANGELOG.md` covers them.
 
 ## Current state (2026-10-31, `main` at 463450a)
 
@@ -1380,3 +1380,24 @@ in headless Chromium without errors.
 - `smoke` can fail on a slow CI runner with "edit latency over budget": it did on `main` at `6e19143` (one edit took 3
   frames instead of 2) and passed on `24c36dc`.
 - A release needs the same version in `package.json`, `package-lock.json` (twice) and the top of `CHANGELOG.md`.
+
+## 2026-12-23 — light, life and feel (0.15.0, Claude)
+
+The owner asked to go on with the plan and make the game realistic, fun and polished. What the player sees is in
+`CHANGELOG.md`; how the light works is in `docs/visual-review.md`. The two known limits above are gone: animals avoid
+lava and fire, and empty boats push and are pushed.
+
+| Part | Code |
+|------|------|
+| Sun, moon and shadows | `src/render/sunlight.ts`, `src/render/terrainMaterial.ts` |
+| Water | `src/render/waterReflection.ts` |
+| Turning, looking, avoiding lava | `turn()`, `deadly()` in `src/creatures/creatures.ts`; eyes in `src/render/shapeMobs.ts` |
+| Hit-stop, kick, landing, lean, red edge, leaves | `src/main.ts` |
+
+Tests are in `src/tests/polish.test.ts`.
+
+**Not checked:** frame rate on a real graphics card (shadows are the thing to watch; the headless browser draws in
+software, where they are slow), and how the hits and landings feel.
+
+**Waiting on the owner:** everything listed in the entry above still holds, GitHub Pages included. The numbers to try for
+this pass are `SUN_SHARE`, `SHADOW_RADIUS_M`, `HIT_STOP_S` and `LOW_HEALTH` in `src/config.ts`.

@@ -11,7 +11,7 @@ import { attachWorldFog, type WorldFogUniforms } from './worldFog';
  */
 type V3 = readonly [number, number, number];
 const BALL = 0, CAPSULE = 1, CONE = 2, BOX = 3;
-interface Shape { kind: number; at: V3; size: V3; rot: V3; color: THREE.Color; glow: boolean }
+interface Shape { kind: number; at: V3; size: V3; rot: V3; color: THREE.Color; glow: boolean; eye?: boolean }
 type Role = 'root' | 'neck' | 'head' | 'tail' | 'hip' | 'knee' | 'ear' | 'arm' | 'elbow' | 'wing' | 'jaw' | 'leg' | 'foot' | 'none';
 interface Joint { role: Role; at: V3; rot: V3; phase: number; hind: boolean; side: number; shapes: Shape[]; kids: Joint[] }
 type Plan = 'quad' | 'biped' | 'fish' | 'spider' | 'slime' | 'bat';
@@ -23,6 +23,8 @@ export const MAX_SHAPES = 64;
 const col = (c: number | readonly [number, number, number]) => typeof c === 'number' ? new THREE.Color(c) : new THREE.Color(c[0] / 255, c[1] / 255, c[2] / 255);
 const shape = (kind: number, at: V3, size: V3, color: number, rot: V3 = [0, 0, 0], glow = false): Shape => ({ kind, at, size, rot, color: col(color), glow });
 const ball = (at: V3, size: V3, color: number, rot?: V3, glow?: boolean) => shape(BALL, at, size, color, rot, glow);
+/** An eye: it blinks, and closes in sleep. */
+const eyeball = (at: V3, size: V3, color: number, glow?: boolean): Shape => ({ ...ball(at, size, color, undefined, glow), eye: true });
 const cone = (at: V3, size: V3, color: number, rot?: V3) => shape(CONE, at, size, color, rot);
 const box = (at: V3, size: V3, color: number, rot?: V3) => shape(BOX, at, size, color, rot);
 /** A capsule hanging down from its joint: `len` long, `r` thick. */
@@ -54,7 +56,7 @@ function quadruped(q: Quad): Model {
     ball([0, 0, 0], q.head, q.coat),
     cone([0, -hh * 0.12, -hl * 0.45 - q.snout.len / 2], [q.snout.r * 2, q.snout.len, q.snout.r * 1.7], q.snout.color, [-Math.PI / 2, 0, 0]),
     ball([0, -hh * 0.05, -hl * 0.42 - q.snout.len * 0.95], [q.snout.r * 0.9, q.snout.r * 0.7, q.snout.r * 0.6], q.nose ?? 0x1a1412),
-    ...[-1, 1].map((s) => ball([s * hw * 0.36, hh * 0.18, -hl * 0.3], [hw * 0.2, hw * 0.2, hw * 0.14], q.eye ?? 0x0c0a09, undefined, q.eyeGlow)),
+    ...[-1, 1].map((s) => eyeball([s * hw * 0.36, hh * 0.18, -hl * 0.3], [hw * 0.2, hw * 0.2, hw * 0.14], q.eye ?? 0x0c0a09, q.eyeGlow)),
   ], [-1, 1].map((s) => joint('ear', [s * hw * 0.38, hh * 0.35, hl * 0.1], [cone([0, q.ears.len / 2, 0], [q.ears.r * 2, q.ears.len, q.ears.r], q.ears.color ?? q.coat)], [],
     { rot: [0.2, 0, -s * q.ears.tilt], side: s })), { rot: [q.neck.tilt - 0.15, 0, 0] });
   const t = q.tail;
@@ -95,7 +97,7 @@ function biped(b: Bip): Model {
   }
   const head = joint('head', [0, 0.03, 0], [
     ball([0, 0.08 * hs, 0], [0.19 * hs, 0.21 * hs, 0.2 * hs], b.skin),
-    ...[-1, 1].map((s) => ball([s * 0.045 * hs, 0.1 * hs, -0.09 * hs], [0.035 * hs, 0.03 * hs, 0.02], b.eye, undefined, b.glowEyes)),
+    ...[-1, 1].map((s) => eyeball([s * 0.045 * hs, 0.1 * hs, -0.09 * hs], [0.035 * hs, 0.03 * hs, 0.02], b.eye, b.glowEyes)),
   ]);
   const root = joint('root', [0, hipH, 0], [
     ball([0, 0.02, 0], [0.22 * bulk, 0.12, 0.15 * bulk], b.trousers),
@@ -421,6 +423,8 @@ export function shapeCount(key: string): number {
 
 interface Pose {
   phase: number; time: number; speed: number; sleeping: boolean; attack: number; hurt: number; graze: number; air: number; plan: Plan;
+  /** How far the head is turned to look at something, aside and up; and how open the eyes are, 1 to 0. */
+  gaze: number; gazeUp: number; eyes: number;
 }
 
 const swingOf = (p: Pose) => Math.min(1.3, p.speed);
@@ -476,11 +480,12 @@ function animate(j: Joint, p: Pose, out: number[]): void {
       return;
     case 'neck':
       out[0] = (p.plan === 'quad' ? -1.1 * p.graze : 0) + sw * 0.05 * Math.sin(p.phase * 2) - 0.45 * atk + 0.3 * flinch;
-      out[1] = Math.sin(p.time * 0.37) * 0.3 * still * (1 - p.graze);
+      out[1] = Math.sin(p.time * 0.37) * 0.3 * still * (1 - p.graze) * (1 - Math.min(1, Math.abs(p.gaze) * 3)) + p.gaze * 0.4;
       return;
     case 'head':
       out[0] = Math.sin(p.time * 0.8) * 0.06 - 0.5 * p.graze + (p.graze ? Math.max(0, Math.sin(p.time * 5)) * 0.12 : 0);
-      out[1] = Math.sin(p.time * 0.23 + 1) * 0.35 * still * (1 - p.graze);
+      out[1] = Math.sin(p.time * 0.23 + 1) * 0.35 * still * (1 - p.graze) * (1 - Math.min(1, Math.abs(p.gaze) * 3)) + p.gaze * 0.6;
+      out[0] += p.gazeUp * (1 - p.graze);
       return;
     case 'tail':
       if (p.plan === 'fish') { out[1] = Math.sin(p.time * (4 + sw * 6)) * 0.55; return; }
@@ -518,17 +523,20 @@ export class ShapeMobs {
   /** One world matrix per joint depth, reused every frame. */
   private readonly stack = Array.from({ length: 12 }, () => new THREE.Matrix4());
 
-  constructor(scene: THREE.Scene, fog?: WorldFogUniforms) {
-    const material = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  /** `shadowOnly` draws nothing but the shadow: for the player's own body. */
+  constructor(scene: THREE.Scene, fog?: WorldFogUniforms, shadowOnly = false) {
+    const material = new THREE.MeshBasicMaterial({ color: 0xffffff, colorWrite: !shadowOnly, depthWrite: !shadowOnly });
+    const lightDir = fog?.lightDir ?? { value: new THREE.Vector3(-0.35, 1, -0.45).normalize() };
     material.onBeforeCompile = (shader) => {
-      shader.vertexShader = 'varying float mobShade;\n' + shader.vertexShader.replace('#include <begin_vertex>',
+      shader.uniforms.lightDir = lightDir;
+      shader.vertexShader = 'uniform vec3 lightDir;\nvarying float mobShade;\n' + shader.vertexShader.replace('#include <begin_vertex>',
         `#include <begin_vertex>
-        // A soft key light from above and front-left, fill from the sky, and a darker underside.
+        // A soft key light from the sun or the moon, fill from the sky, and a darker underside.
         vec3 wn = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
-        mobShade = 0.55 + 0.42 * max(dot(wn, normalize(vec3(-0.35, 1.0, -0.45))), 0.0) + 0.12 * (wn.y * 0.5 + 0.5);`);
+        mobShade = 0.55 + 0.42 * max(dot(wn, normalize(lightDir + vec3(0.0, 0.4, 0.0))), 0.0) + 0.12 * (wn.y * 0.5 + 0.5);`);
       shader.fragmentShader = 'varying float mobShade;\n' + shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= mobShade;');
     };
-    material.customProgramCacheKey = () => 'shape-mobs-v2';
+    material.customProgramCacheKey = () => 'shape-mobs-v3';
     attachWorldFog(material, fog);
     const capsule = new THREE.CapsuleGeometry(0.5, 1, 4, 10);
     // The capsule's height is 2 (radius 0.5 caps on a length-1 body): scaled to height 1, `size` is its extent.
@@ -540,6 +548,7 @@ export class ShapeMobs {
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       m.count = 0;
       m.frustumCulled = false;
+      m.castShadow = true;
       m.setColorAt(0, tmpC.setRGB(1, 1, 1));
       scene.add(m);
       return m;
@@ -560,7 +569,8 @@ export class ShapeMobs {
         : Math.max(0, (c.cooldown - (ATTACK_COOLDOWN_S - 0.4)) / 0.4);
       // Grazers lower their heads to eat now and then while standing.
       const graze = c.species.grazer && c.mode === 'idle' ? Math.max(0, Math.min(1, Math.sin(t * 0.35) * 3 - 1)) : 0;
-      const pose: Pose = { phase: c.walk, time: t, speed, sleeping, attack, hurt: Math.min(1, c.hurt / 0.3), graze, air: b.onGround ? 0 : 1, plan: model.plan };
+      const pose: Pose = { phase: c.walk, time: t, speed, sleeping, attack, hurt: Math.min(1, c.hurt / 0.3), graze, air: b.onGround ? 0 : 1, plan: model.plan,
+        gaze: c.gaze, gazeUp: c.gazeUp, eyes: sleeping || c.health <= 0 || t % 4.3 < 0.13 ? 0.12 : 1 };
       const light = lightAt(c);
       const m = this.stack[0]!;
       let lift = 0, sx = 1, sy = 1, sz = 1;
@@ -591,7 +601,7 @@ export class ShapeMobs {
         pose.speed = 0;
         pose.attack = 0;
       }
-      m.compose(tmpV.set(b.x, b.y + lift * h, b.z), tmpQ.setFromAxisAngle(UP, c.yaw), tmpS.set(h * sx, h * sy, h * sz));
+      m.compose(tmpV.set(b.x, b.y + lift * h, b.z), tmpQ.setFromAxisAngle(UP, c.facing), tmpS.set(h * sx, h * sy, h * sz));
       if (dead !== undefined && model.plan !== 'slime') {
         const fall = Math.min(1, dead / (DEATH_S * 0.45));
         m.multiply(local.makeRotationAxis(FORWARD, (Math.PI / 2) * fall * fall));
@@ -627,7 +637,7 @@ export class ShapeMobs {
     for (const s of j.shapes) {
       const mesh = this.meshes[s.kind]!, n = this.counts[s.kind]!;
       if (n >= mesh.instanceMatrix.count) continue;
-      part.multiplyMatrices(world, local.compose(tmpV.set(s.at[0], s.at[1], s.at[2]), tmpQ.setFromEuler(tmpE.set(s.rot[0], s.rot[1], s.rot[2], 'YXZ')), tmpS.set(s.size[0], s.size[1], s.size[2])));
+      part.multiplyMatrices(world, local.compose(tmpV.set(s.at[0], s.at[1], s.at[2]), tmpQ.setFromEuler(tmpE.set(s.rot[0], s.rot[1], s.rot[2], 'YXZ')), tmpS.set(s.size[0], s.size[1] * (s.eye ? pose.eyes : 1), s.size[2])));
       mesh.setMatrixAt(n, part);
       const glow = s.glow ? Math.max(0.95, light) / Math.max(0.05, light) : 1;
       mesh.setColorAt(n, tmpC.copy(s.color).multiply(tint).multiplyScalar(glow));

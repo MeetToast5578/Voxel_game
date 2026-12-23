@@ -282,6 +282,13 @@ export const CAVE_FOG_M = 30;
 /** Under water: blue fog this far. */
 export const UNDERWATER_FOG_M = 9;
 
+// ---- Sunlight ----
+/** Shadows are drawn this far around a point ahead of the player, on a square map this many pixels wide. */
+export const SHADOW_RADIUS_M = 48;
+export const SHADOW_MAP_PX = 2048;
+/** Light of the sun on a side that faces it squarely, beside a sky whose light is 1 without it. */
+export const SUN_SHARE = 0.95;
+
 // ---- Weather ----
 export const WEATHER_PRESSURE_WAVELENGTH_M = 6000;
 export const WEATHER_HUMIDITY_WAVELENGTH_M = 3000;
@@ -501,6 +508,8 @@ export const PLAYER_ATTACK_COOLDOWN_S = 0.6;
 export const CAMPFIRE_COOK_S = 20;
 export const CAMPFIRE_SLOTS = 4;
 export const KNOCKBACK_M_S = 5;
+/** A critical, hammer or killing blow stops the world for this long; at this much health or less the edges of the screen redden. */
+export const HIT_STOP_S = 0.045, LOW_HEALTH = 6;
 /** The player is heavier than most of what they fight: how far a blow throws them back and up (m/s). */
 export const PLAYER_KNOCK_M_S = 4, PLAYER_KNOCK_UP_M_S = 2.5;
 /** How hard bodies that overlap push each other apart (m/s²). */

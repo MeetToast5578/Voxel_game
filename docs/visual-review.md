@@ -1,4 +1,16 @@
-# Visual review — 2026-12-22, version 0.13.0
+# Visual review — 2026-12-23, version 0.15.0
+
+Reviewed spawn, river, forest, sea at dusk, noon shade, night in rain, creatures, the player's own shadow and shadows off.
+
+- `src/render/sunlight.ts` holds the light of the sun and the moon (`keyLight`), the shadow map (`SunShadow`) and the
+  shader test for whether light reaches a point. The map covers 48 m round the player; beyond it, and with shadows off,
+  a place counts as sunlit when its sky light is nearly full.
+- `lightAt` in `src/main.ts` repeats the terrain shader's sum for creatures and items, with a ray towards the sun in place
+  of the map. Change the two together.
+- Creatures cast shadows and stand in shade as a whole; a shadow does not cross their bodies.
+- Cost: about 0.3 ms of main thread per frame at view 10. The cost on a real graphics card is not measured.
+
+# Earlier review — 2026-12-22, version 0.13.0
 
 Reviewed the world from spawn, high up, rivers, deep sea, forest, snow, mountains, a spider nest, under water, dusk, night
 and rain. The changes are listed in `CHANGELOG.md`. How it fits together:

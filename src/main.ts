@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { Rivers } from './worldgen/rivers';
-import { ClimateSampler } from './worldgen/climate';
+import { ClimateSampler, smoothstep } from './worldgen/climate';
 /** How hard a generated river pushes, as a share of flowing water's push. */
 const RIVER_PUSH = 0.6;
-import { ICE_GRIP, DEPTHS_TOP_M, REACH_M, DROP_CAP, NIGHT_BEFORE, AUTOSAVE_S, BLOCK_SIZE_M, CAVE_AIR_C, CHUNK_SIZE, DAY_LENGTH_S, DIFFICULTY, HEAT_REACH_M, HEAT_SOURCES_C, cells, type Difficulty, HORIZON_RECENTER_M, MAX_VIEW_CHUNKS, MIN_VIEW_CHUNKS, SIM_HZ, toCells } from './config';
+import { HIT_STOP_S, LOW_HEALTH, SPRINT_SPEED_M_S, ICE_GRIP, DEPTHS_TOP_M, REACH_M, DROP_CAP, NIGHT_BEFORE, AUTOSAVE_S, BLOCK_SIZE_M, CAVE_AIR_C, CHUNK_SIZE, DAY_LENGTH_S, DIFFICULTY, HEAT_REACH_M, HEAT_SOURCES_C, cells, type Difficulty, HORIZON_RECENTER_M, MAX_VIEW_CHUNKS, MIN_VIEW_CHUNKS, SIM_HZ, toCells } from './config';
 import { Sounds } from './audio/sounds';
 import { Ambience, musicPlace, type Surroundings } from './audio/ambience';
 import { villageAt } from './worldgen/structures';
@@ -142,6 +142,7 @@ function applySettings(): void {
   input.toggleKeys = settings.toggleKeys;
   input.bindings = settings.keys;
   sounds.volume = settings.effectsVolume;
+  renderer.shadow.on = settings.shadows;
   ambience.musicVolume = settings.musicVolume;
   uiRoot.style.setProperty('zoom', String(settings.guiScale));
   uiRoot.style.setProperty('--gui-scale', String(settings.guiScale));
@@ -296,6 +297,9 @@ const creatures = new Creatures(world, mulberry32(seed ^ 0xc0ffee), {
 creatures.load(saver.worldMeta.creatures);
 play.creatures = creatures;
 const creatureMeshes = new ShapeMobs(renderer.scene, renderer.uniforms);
+/** The player's own body, of which only the shadow is seen. */
+const playerShadow = new ShapeMobs(renderer.scene, renderer.uniforms, true);
+const shadowBody = { ...new Creatures(world, () => 0.5, { bite: () => undefined, sound: () => undefined }).add(SPECIES.find((s) => s.key === 'guide')!, 0, 0, 0, 1), id: 0, body: player.body };
 const effects = new WorldEffects(renderer.scene, renderer.uniforms);
 const decorationMeshes = new DecorationMeshes(renderer.scene, renderer.uniforms);
 const boatMeshes = new BoatMeshes(renderer.scene, renderer.uniforms);
@@ -440,7 +444,7 @@ function update(dt: number): void {
   const active = input.playing && play.screen === 'none' && !play.survival.dead;
   if (play.mode === 'survival') player.flying = false;
   else if (!active) input.consume('fly');
-  const falling = -player.body.vy, bonus = play.bonus;
+  const falling = player.body.onGround ? 0 : -player.body.vy, bonus = play.bonus;
   // Cobwebs hold the player: a quarter of the speed, and a slow fall.
   const pb = player.body, webbed = [pb.y + 0.1, pb.y + pb.height / 2].some((y) => BLOCKS.typeIndex[world.get(Math.floor(pb.x), Math.floor(y), Math.floor(pb.z))] === COBWEB);
   if (webbed) pb.vy = Math.max(pb.vy, -toCells(1));
@@ -483,6 +487,7 @@ function update(dt: number): void {
   play.particles.update(dt, boxAt);
   creatures.update(dt, {
     player: player.body, survival: play.mode === 'survival', day: env.atmosphere.sun[1] > -0.05, hostiles: play.hostileShare, boxAt, waterAt, currentAt,
+    obstacles: play.boats.list.filter((o) => o !== player.boat).map((o) => o.body),
     playerHolds: play.held ? BLOCKS.type(play.held.state).key : null,
   });
   if (play.drops.update(dt, dropBoxAt, play.survival.dead ? null : player.body, play.inventory, waterLevel, currentAt)) play.version++;
@@ -495,6 +500,11 @@ function update(dt: number): void {
     play.tickEvent(exposureClock, player);
     play.tickChallenge(exposureClock);
     exposureClock = 0;
+  }
+  if (player.body.onGround && falling > toCells(4) && player.submerged < 0.2) {
+    // Knees give on landing, and the ground answers.
+    dip = Math.min(0.55, 0.05 + (falling / toCells(1)) * 0.028);
+    play.particles.burst(world.get(Math.floor(player.body.x), Math.floor(player.body.y - 0.05), Math.floor(player.body.z)), player.body.x, player.body.y + 0.2, player.body.z, Math.min(10, Math.round(falling / toCells(1.4))));
   }
   if (play.mode === 'survival' && !play.survival.dead) {
     if (player.body.onGround && falling > 0 && !bonus.featherfall) play.survival.land(falling * BLOCK_SIZE_M);
@@ -542,6 +552,7 @@ function update(dt: number): void {
     play.checkJournal();
   }
   if (hintClock >= 0.25) {
+    shedLeaves();
     if (play.mode === 'survival' && settings.hints && !play.survival.dead) {
       const changed = play.hints.update(hintClock, {
         walkedM: walkedTotal, has: (k) => play.hasItem(k), screen: play.screen, craftSize: play.craftSize,
@@ -564,6 +575,15 @@ function update(dt: number): void {
   }
 }
 let simAccumulator = 0;
+
+/** Now and then a leaf lets go of a tree near the player; far more often in autumn. */
+function shedLeaves(): void {
+  for (let k = 0; k < 6 + 24 * env.atmosphere.autumn; k++) {
+    const [x, y, z] = [player.body.x, player.body.y + 5, player.body.z].map((v, i) => Math.floor(v + (Math.random() - 0.5) * (i === 1 ? 10 : 24))) as [number, number, number];
+    const s = world.get(x, y, z);
+    if (world.isLoaded(x, y - 1, z) && BLOCKS.type(s).key.endsWith('leaves') && world.get(x, y - 1, z) === 0) play.particles.leaf(s, x + 0.5, y - 0.1, z + 0.5);
+  }
+}
 
 /** The player's controls while a screen or menu is open: nothing pressed. */
 const idleInput = Object.assign(Object.create(Input.prototype) as Input, {
@@ -679,6 +699,18 @@ if (wantsTouch()) {
   });
 }
 
+/** Whether the sun or the moon reaches a place: nothing solid and no leaves between, within the longest shadow that matters. */
+function sunReaches(x: number, y: number, z: number): boolean {
+  const [dx, dy, dz] = (renderer.uniforms.lightDir!.value as THREE.Vector3).toArray();
+  for (let k = 1; k < 40; k++) {
+    const s = world.get(Math.floor(x + dx * k), Math.floor(y + dy * k), Math.floor(z + dz * k));
+    if (s !== 0 && (BLOCKS.isOpaque(s) || BLOCKS.type(s).key.endsWith('leaves'))) return false;
+  }
+  return true;
+}
+/** How much sun each body is in (0..1), eased so that walking out of the shade is no flash. */
+const sunOn = new WeakMap<object, number>();
+
 /** Until the chunks around the player are meshed: a line of progress for the loading screen; then null for good. */
 let ready = false;
 function loadingText(): string | null {
@@ -769,7 +801,7 @@ function updateHorizon(x: number, z: number): void {
   });
 }
 
-const hurtFlash = document.querySelector<HTMLDivElement>('#hurt')!, burnGlow = document.querySelector<HTMLDivElement>('#burn')!;
+const lowGlow = document.querySelector<HTMLDivElement>('#low')!, hurtFlash = document.querySelector<HTMLDivElement>('#hurt')!, burnGlow = document.querySelector<HTMLDivElement>('#burn')!;
 let bobPhase = 0, bobAmount = 0;
 /** The first-person hand: the held item's picture (or a fist), swinging with each break, place or hit. */
 const hand = document.querySelector<HTMLDivElement>('#hand')!, handImg = hand.querySelector('img')!;
@@ -788,7 +820,9 @@ function autoResolution(dt: number): void {
   if ((resolutionClock += dt) < 2) return;
   resolutionClock = 0;
   const now = renderer.resolutionScale;
-  if (frameMs > 22) renderer.setResolution(now - 0.15);
+  // Shadows go before the picture turns coarse; they stay off until the setting is changed or the game loaded again.
+  if (frameMs > 22 && now < 0.75 && renderer.shadow.on) renderer.shadow.on = false;
+  else if (frameMs > 22) renderer.setResolution(now - 0.15);
   else if (frameMs < 13) renderer.setResolution(now + 0.1);
 }
 function updateHand():void {
@@ -804,7 +838,7 @@ function updateHand():void {
  handImg.style.display='';hand.classList.remove('fist');
 }
 hand.addEventListener('animationend',()=>hand.classList.remove('swing'));
-let lastHealth = play.survival.health, kick = 0, milestones = play.journal.done.size;
+let lastHealth = play.survival.health, kick = 0, lean = 0, milestones = play.journal.done.size;
 const compass = document.querySelector<HTMLDivElement>('#compass')!, minimap = new Minimap();
 document.body.append(minimap.canvas);
 minimap.atlas.load(saver.worldMeta.atlas);
@@ -832,7 +866,14 @@ let emitters:{kind:EffectKind;x:number;y:number;z:number;size:number}[]=[];
 let frames = 0, fps = 0, fpsTime = performance.now(), lastVersion = -1, lastUiDraw = 0;
 /** Main-thread time of this frame's fixed steps, and when the previous frame started (for the F3 graph). */
 let updateMs = 0, lastFrame = performance.now();
+/** How far the view sinks after a landing (cells), and seconds left of the pause a heavy blow makes. */
+let dip = 0, hitStop = 0;
 const timedUpdate = (dt: number) => {
+  if (hitStop > 0) {
+    hitStop -= dt;
+    prevEye[0] = player.body.x; prevEye[1] = player.eyeY; prevEye[2] = player.body.z;
+    return;
+  }
   const t = performance.now();
   update(dt);
   updateMs += performance.now() - t;
@@ -858,7 +899,7 @@ const loop = new FixedStepLoop(1 / 60, 0.25, timedUpdate, (alpha, frameDt) => {
     renderer.camera.updateProjectionMatrix();
   }
   const lerp = (a: number, b: number) => a + (b - a) * alpha;
-  renderer.camera.position.set(lerp(prevEye[0]!, player.body.x), lerp(prevEye[1]!, player.eyeY) + Math.abs(bob), lerp(prevEye[2]!, player.body.z));
+  renderer.camera.position.set(lerp(prevEye[0]!, player.body.x), lerp(prevEye[1]!, player.eyeY) + Math.abs(bob) - (settings.viewBob ? dip : 0), lerp(prevEye[2]!, player.body.z));
   // Taking damage: a red flash, a hurt sound and a kick of the view. Slow harm (burning, cold) flashes every half point.
   const health = play.survival.health, lost = lastHealth - health;
   if (lost >= 0.5 && play.mode === 'survival') {
@@ -871,7 +912,20 @@ const loop = new FixedStepLoop(1 / 60, 0.25, timedUpdate, (alpha, frameDt) => {
     if (!settings.reduceMotion) kick = Math.min(0.12, kick + 0.03 * lost);
     lastHealth = health;
   } else if (lost < 0) lastHealth = health;
+  dip *= Math.max(0, 1 - frameDt * 9);
+  // A blow that lands: a small jolt, and for a heavy one the world holds its breath for a moment.
+  if (play.impact > 0 && !settings.reduceMotion) {
+    kick -= 0.022 * play.impact;
+    if (play.impact > 0.75) hitStop = HIT_STOP_S;
+  }
+  play.impact = 0;
   kick *= Math.max(0, 1 - frameDt * 8);
+  // The body leans a little into a sidestep.
+  const aside = walking ? (player.body.vx * Math.cos(player.yaw) - player.body.vz * Math.sin(player.yaw)) / toCells(SPRINT_SPEED_M_S) : 0;
+  lean += ((settings.viewBob ? -0.012 * aside : 0) - lean) * Math.min(1, frameDt * 7);
+  const hurtShare = play.mode === 'survival' && !play.survival.dead ? Math.max(0, 1 - health / LOW_HEALTH) : 0;
+  lowGlow.style.opacity = hurtShare > 0 ? String(0.35 + 0.65 * hurtShare) : '0';
+  lowGlow.classList.toggle('pulse', hurtShare > 0 && !settings.reduceMotion);
   burnGlow.style.opacity = play.survival.burning > 0 ? '1' : '0';
   updateHeldTools(now);
   updateHand();
@@ -882,7 +936,7 @@ const loop = new FixedStepLoop(1 / 60, 0.25, timedUpdate, (alpha, frameDt) => {
     [523, 659, 784].forEach((f, k) => setTimeout(() => sounds.chime(f, 0.25), k * 120));
   }
   milestones = play.journal.done.size;
-  renderer.camera.rotation.set(player.pitch + kick, player.yaw, 0, 'YXZ');
+  renderer.camera.rotation.set(player.pitch + kick, player.yaw, lean, 'YXZ');
   highlight.set(play.target, play.breaking, play.target ? world.get(play.target.x, play.target.y, play.target.z) : 0);
   let hint='';
   if(input.playing&&play.screen==='none'&&!play.survival.dead){
@@ -906,13 +960,21 @@ const loop = new FixedStepLoop(1 / 60, 0.25, timedUpdate, (alpha, frameDt) => {
   play.daylight = daylight;
   play.raining = env.falling === 'rain';
   /** Brightness (0..1) of a cell for things drawn outside the terrain. */
-  const moonlit = (renderer.uniforms.skyTint!.value as THREE.Color).g;
-  const lightAt = (cx: number, cy: number, cz: number) => {
+  const u = renderer.uniforms, moonlit = (u.skyTint!.value as THREE.Color).g, share = u.skyShare!.value as number;
+  const sunG = (u.sunLight!.value as THREE.Color).g * daylight * (0.35 + 0.5 * (u.lightDir!.value as THREE.Vector3).y);
+  const lightAt = (cx: number, cy: number, cz: number, body?: object) => {
     const x = Math.floor(cx), y = Math.floor(cy), z = Math.floor(cz);
     const chunk = world.chunkAt(x, y, z);
     if (!chunk) return daylight;
     const i = localIndex(x & 15, y & 15, z & 15), sky = chunk.skyLight(i) / 15, block = chunk.blockLight(i) / 15;
-    return 0.07 + 0.93 * Math.max(lightCurve(sky) * daylight * moonlit, lightCurve(block));
+    // As the terrain shader has it, for something upright: less of the sky's light in the open, and the sun's on top.
+    let open = smoothstep(0.72, 0.98, sky);
+    if (open > 0 && sunG > 0 && settings.shadows) {
+      const seen = sunReaches(cx, cy, cz) ? 1 : 0, was = (body && sunOn.get(body)) ?? seen, now = was + (seen - was) * Math.min(1, frameDt * 8);
+      if (body) sunOn.set(body, now);
+      open *= now;
+    }
+    return 0.07 + 0.93 * Math.max(lightCurve(sky) * daylight * moonlit * (1 + (share - 1) * smoothstep(0.3, 1, sky)), lightCurve(block)) + sunG * open;
   };
   for(const event of play.visualEvents.splice(0))effects.burst(event.kind,event.x,event.y,event.z,.8);
   const wet=player.submerged>.2;
@@ -942,7 +1004,9 @@ const loop = new FixedStepLoop(1 / 60, 0.25, timedUpdate, (alpha, frameDt) => {
     if (d.c.species.boss) ambience.sting();
     effects.burst('smoke', d.c.body.x, d.c.body.y + d.c.body.height * 0.4, d.c.body.z, Math.max(0.8, d.c.body.height * 0.8));
   }
-  creatureMeshes.update(creatures.list, (c) => lightAt(c.body.x, c.body.y + c.body.height * 0.6, c.body.z), now / 1000, creatures.dying);
+  creatureMeshes.update(creatures.list, (c) => lightAt(c.body.x, c.body.y + c.body.height * 0.6, c.body.z, c.body), now / 1000, creatures.dying);
+  Object.assign(shadowBody, { yaw: player.yaw, facing: player.yaw, walk: bobPhase * 1.6, burning: 0, mode: 'idle' });
+  playerShadow.update(player.boat || play.survival.dead ? [] : [shadowBody], () => 1, now / 1000);
   // Arrows in flight and bits of broken blocks are drawn like dropped items, smaller.
   const flying = [
     ...play.projectiles.list.map((p) => ({ state: p.item ? BLOCKS.state(p.item) : p.magic ? MAGIC_BOLT : ARROW, x: p.x, y: p.y, z: p.z, size: p.magic ? 0.3 : 0.4 })),
@@ -963,7 +1027,7 @@ const loop = new FixedStepLoop(1 / 60, 0.25, timedUpdate, (alpha, frameDt) => {
     at.needsUpdate = true;
   }
   boatMeshes.update(play.boats.list, now / 1000, lightAt);
-  dropMeshes.update(drawn, now / 1000, (d) => lightAt(d.body.x, d.body.y + d.body.height / 2, d.body.z));
+  dropMeshes.update(drawn, now / 1000, (d) => lightAt(d.body.x, d.body.y + d.body.height / 2, d.body.z, d.body));
   fallingMeshes.update(simulation.falling.list.filter((f) => !f.held).slice(0, DROP_CAP).map((f) => ({ stack: { state: f.state, count: 1 }, age: 0, wait: 0, f,
     body: { x: f.x + 0.5, y: f.y, z: f.z + 0.5, vx: 0, vy: 0, vz: 0, halfWidth: 0.5, height: 1, onGround: false } })), 0, (d) => {
     // Once landed its cell is a dark solid block: it keeps the light it came down in.
@@ -983,7 +1047,7 @@ const loop = new FixedStepLoop(1 / 60, 0.25, timedUpdate, (alpha, frameDt) => {
   // A held item is drawn in 3D; the flat hand picture shows only for an empty hand (decided above, in the same frame).
   heldItem.update(frameDt, play.held, {
     swings: play.swings, slashes: play.slashes, breaking: play.breaking > 0, bob: bobPhase, bobAmount: settings.viewBob ? bobAmount : 0,
-    light: lightAt(player.body.x, player.eyeY, player.body.z), fov: renderer.camera.fov, aspect: renderer.camera.aspect,
+    light: lightAt(player.body.x, player.eyeY, player.body.z, player.body), fov: renderer.camera.fov, aspect: renderer.camera.aspect,
     visible: input.playing && !player.flying && play.screen === 'none' && !play.survival.dead,
   });
   heldItem.render(renderer.renderer);

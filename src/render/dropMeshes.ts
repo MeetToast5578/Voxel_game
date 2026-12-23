@@ -54,6 +54,7 @@ export class DropMeshes {
     this.mesh = new THREE.InstancedMesh(geometry, material, DROP_CAP);
     this.mesh.count = 0;
     this.mesh.frustumCulled = false;
+    this.mesh.castShadow = true;
     scene.add(this.mesh);
   }
 

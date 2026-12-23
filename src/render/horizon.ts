@@ -16,6 +16,9 @@ const VERTEX = /* glsl */ `
 in vec4 color;
 uniform float autumn;
 uniform float hole;
+uniform vec3 lightDir;
+out float vShade;
+out float vFacing;
 out vec3 vColor;
 out vec3 vWorld;
 out float vForest;
@@ -28,8 +31,10 @@ void main() {
   // Next to the loaded chunks the far land dips under them; further out forests rise to about their canopies.
   float past = smoothstep(hole, hole + 48.0, length(world.xz - cameraPosition.xz));
   world.y += mix(-3.0, vForest * (6.0 + 5.0 * hash(floor(world.xz))), past);
-  float shade = 0.6 + 0.4 * max(dot(normalize(normal), normalize(vec3(-0.4, 1.0, 0.3))), 0.0);
-  vColor = color.rgb * shade * mix(vec3(1.0), vec3(1.5, 0.75, 0.3), autumn * 0.7 * vForest);
+  vec3 n = normalize(normal);
+  vShade = 0.6 + 0.4 * n.y;
+  vFacing = max(dot(n, lightDir), 0.0);
+  vColor = color.rgb * mix(vec3(1.0), vec3(1.5, 0.75, 0.3), autumn * 0.7 * vForest);
   vWorld = world.xyz;
   gl_Position = projectionMatrix * viewMatrix * world;
 }`;
@@ -38,10 +43,15 @@ const FRAGMENT = /* glsl */ `
 uniform float daylight;
 uniform vec3 skyTint;
 uniform vec3 sunDir;
+uniform vec3 zenithColor;
+uniform float skyShare;
+uniform vec3 sunLight;
 uniform vec3 fogColor;
 uniform float fogNear;
 uniform float fogFar;
 uniform float hole;
+in float vShade;
+in float vFacing;
 in vec3 vColor;
 in vec3 vWorld;
 in float vForest;
@@ -58,8 +68,8 @@ void main() {
   float crowns = hash(floor(vWorld.xz / 9.0)) - 0.5, tufts = hash(floor(vWorld.xz / 3.0)) - 0.5;
   float grain = crowns * (0.1 + 0.4 * vForest) * (1.0 - smoothstep(900.0, 2200.0, d))
     + tufts * (0.12 + 0.2 * vForest) * (1.0 - smoothstep(250.0, 700.0, d));
-  vec3 c = mix(vColor * (1.0 + grain), FAR_WATER, water) * (0.07 + 0.93 * daylight * skyTint);
-  vec4 reflected = waterReflection(vWorld - cameraPosition, vec2(tufts, crowns) * 0.2, fogColor, sunDir, daylight);
+  vec3 c = mix(vColor * (1.0 + grain), FAR_WATER, water) * (vShade * (0.07 + 0.93 * daylight * skyTint * skyShare) + sunLight * (vFacing * daylight * 0.8));
+  vec4 reflected = waterReflection(vWorld - cameraPosition, vec2(tufts, crowns) * 0.8, fogColor, zenithColor, sunDir, daylight);
   c = mix(c, reflected.rgb, reflected.a * water);
   outColor = vec4(mix(c, fogColor, (1.0 - exp(-3.0 * clamp((d - fogNear) / (fogFar - fogNear), 0.0, 1.0))) / (1.0 - exp(-3.0))), 1.0);
 }`;

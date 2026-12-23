@@ -60,7 +60,7 @@ A production build (`npm run build`, then `npm run preview`) can be installed fr
 | C / V | Creative: mark two corners to copy a box / paste it against the face you aim at |
 | Ctrl+Z / Ctrl+Y | Creative: undo / redo |
 | F3 | Toggle debug text and frame-time graph (hidden by default) |
-| Esc | Pause menu: difficulty, settings (keys, volume, invert Y, menu size), worlds, export and import |
+| Esc | Pause menu: difficulty, settings (keys, volume, shadows, invert Y, menu size), worlds, export and import |
 
 Every key above except the hotbar numbers, Ctrl+Z/Y and Esc can be changed in the settings.
 

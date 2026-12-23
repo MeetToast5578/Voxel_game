@@ -150,7 +150,7 @@ export class ChunkMeshes {
   private readonly index = quadIndex();
   quads = 0;
 
-  constructor(private readonly scene: THREE.Scene, private readonly materials: THREE.Material[]) {
+  constructor(private readonly scene: THREE.Scene, private readonly materials: THREE.Material[], private readonly shadowMaterials: (THREE.Material | null)[] = []) {
     this.pools = materials.map(() => []);
   }
 
@@ -182,6 +182,11 @@ export class ChunkMeshes {
       if (instance < 0) {
         pool = new Pool(this.materials[pass]!, this.index);
         pool.renderOrder = pass;
+        const shadow = this.shadowMaterials[pass];
+        if (shadow) {
+          pool.castShadow = true;
+          pool.customDepthMaterial = shadow;
+        }
         pools.push(pool);
         this.scene.add(pool);
         instance = pool.place(words, x, y, z);

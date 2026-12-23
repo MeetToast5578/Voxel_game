@@ -62,6 +62,11 @@ export interface Creature {
   /** Seconds until a boss's next named attack, and its phase (2: enraged, below half health). */
   special?: number;
   phase?: number;
+  /** What is drawn of `yaw`, which can change at once: the body turns after it. Then how far the head turns from the
+   * body towards something it watches, and how far up (radians). */
+  facing: number;
+  gaze: number;
+  gazeUp: number;
 }
 
 /** What creatures need to know about the world and the player each tick. */
@@ -76,17 +81,25 @@ export interface CreatureContext {
   playerHolds?: string | null;
   boxAt: BoxAt;
   waterAt: (x: number, y: number, z: number) => boolean;
+  /** Other bodies in the way that push and are pushed (empty boats). */
+  obstacles?: readonly Body[];
   /** Flow of the water in a cell, or null: it carries creatures along. */
   currentAt?: (x: number, y: number, z: number) => readonly [number, number, number] | null;
 }
 
 const GRAVITY = toCells(GRAVITY_M_S2);
 const ICE = BLOCKS.byName('ice'), LAVAS = [BLOCKS.byName('lava'), BLOCKS.byName('flowing_lava')];
+/** What no creature walks into, unless fire cannot hurt it. */
+const DEADLY = new Set(['lava', 'flowing_lava', 'fire', 'campfire']);
 const STEP = cells(STEP_HEIGHT_M);
 const FALL = cells(CREATURE_FALL_M);
 const THINK_S = 0.25;
 /** A pet guards the player against monsters within this many cells of them. */
 const TAME_GUARD = 14;
+/** How near (cells) a player must come for a creature to look at them. */
+const WATCH = toCells(5);
+/** The short way round from one angle to another, -pi to pi. */
+const angleTo = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 /** Seconds a defeated creature takes to fall over and fade. */
 export const DEATH_S = 0.7;
 /** Seconds between path plans while hunting, and the search budget of one plan. */
@@ -124,7 +137,7 @@ export class Creatures {
       this.spawn(ctx);
     }
     const p = ctx.player;
-    this.crowd(dt, p);
+    this.crowd(dt, p, ctx.obstacles ?? []);
     for (let i = this.list.length - 1; i >= 0; i--) {
       const c = this.list[i]!;
       const d = Math.hypot(c.body.x - p.x, c.body.z - p.z);
@@ -142,6 +155,7 @@ export class Creatures {
         this.decide(c, ctx);
       }
       this.move(c, dt, ctx);
+      this.turn(c, dt, p);
       if (c.health <= 0) continue; // a fall, or being stranded, killed it
       this.grow(c, dt);
       if (c.mode !== 'sleep' && this.rand() < dt / 20) this.events.call?.(c, 'call');
@@ -153,9 +167,9 @@ export class Creatures {
   }
 
   /** Bodies are not ghosts: creatures that overlap each other or the player push apart, the lighter one more. */
-  private crowd(dt: number, player: Body): void {
-    const all = this.list.filter((c) => c.mode !== 'sleep' && !burrowed(c)
-      && this.world.isLoaded(Math.floor(c.body.x), Math.floor(c.body.y), Math.floor(c.body.z))).map((c) => c.body);
+  private crowd(dt: number, player: Body, obstacles: readonly Body[]): void {
+    const all = [...obstacles, ...this.list.filter((c) => c.mode !== 'sleep' && !burrowed(c)
+      && this.world.isLoaded(Math.floor(c.body.x), Math.floor(c.body.y), Math.floor(c.body.z))).map((c) => c.body)];
     const weight = (b: Body) => b.halfWidth * b.halfWidth * b.height;
     for (let i = 0; i < all.length; i++) for (let k = i + 1; k <= all.length; k++) {
       const a = all[i]!, b = all[k] ?? player, dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz);
@@ -167,6 +181,18 @@ export class Creatures {
       b.vx += nx * push * (1 - share);
       b.vz += nz * push * (1 - share);
     }
+  }
+
+  /** The body turns after the way it goes, and the head after a player close by. */
+  private turn(c: Creature, dt: number, p: Body): void {
+    const b = c.body, dx = p.x - b.x, dz = p.z - b.z, d = Math.hypot(dx, dz);
+    c.facing += angleTo(c.facing, c.yaw) * Math.min(1, dt * (c.mode === 'hunt' || c.mode === 'flee' ? 14 : 8));
+    const aside = angleTo(c.facing, Math.atan2(-dx, -dz));
+    // Nothing looks over its own shoulder: past a quarter turn it gives up.
+    const watches = c.mode !== 'sleep' && c.mode !== 'flee' && d > 0.5 && d < WATCH && Math.abs(aside) < 1.7;
+    const ease = Math.min(1, dt * 6), up = Math.atan2(p.y + p.height * 0.9 - (b.y + b.height * 0.9), d);
+    c.gaze += ((watches ? Math.max(-1.1, Math.min(1.1, aside)) : 0) - c.gaze) * ease;
+    c.gazeUp += ((watches ? Math.max(-0.5, Math.min(0.6, up)) : 0) - c.gazeUp) * ease;
   }
 
   private active(c: Creature, ctx: CreatureContext): boolean {
@@ -302,13 +328,17 @@ export class Creatures {
     c.replan -= dt;
     if (c.replan <= 0) {
       c.replan = REPLAN_S;
-      const solid = (x: number, y: number, z: number) => ctx.boxAt(x, y, z) !== 0;
+      const solid = (x: number, y: number, z: number) => ctx.boxAt(x, y, z) !== 0, careful = !c.species.fireproof;
       c.path = findPath(solid, Math.floor(b.x), Math.floor(b.y + 0.01), Math.floor(b.z), Math.floor(t.x), Math.floor(t.y + 0.01),
-        Math.floor(t.z), { height: Math.ceil(b.height), step: STEP, fall: FALL - 1, maxNodes: PATH_NODES });
+        Math.floor(t.z), { height: Math.ceil(b.height), step: STEP, fall: FALL - 1, maxNodes: PATH_NODES }, (x, y, z) => careful && this.deadly(x, y, z));
     }
     // Drop the cells already reached.
     while (c.path.length >= 3 && Math.abs(c.path[0]! + 0.5 - b.x) < 0.45 && Math.abs(c.path[2]! + 0.5 - b.z) < 0.45) c.path.splice(0, 3);
     return c.path.length >= 3 ? [c.path[0]! + 0.5, c.path[2]! + 0.5] : null;
+  }
+
+  private deadly(x: number, y: number, z: number): boolean {
+    return DEADLY.has(BLOCKS.type(this.world.get(x, y, z)).key);
   }
 
   private move(c: Creature, dt: number, ctx: CreatureContext): void {
@@ -379,12 +409,13 @@ export class Creatures {
         const ax = Math.floor(b.x + (dx / len) * (b.halfWidth + 0.6)), az = Math.floor(b.z + (dz / len) * (b.halfWidth + 0.6));
         const fy = Math.floor(b.y);
         let ground = fy;
-        while (ground > fy - FALL - 1 && ctx.boxAt(ax, ground - 1, az) === 0 && !ctx.waterAt(ax, ground - 1, az)) ground--;
+        let deadly = this.deadly(ax, fy, az);
+        while (!deadly && ground > fy - FALL - 1 && ctx.boxAt(ax, ground - 1, az) === 0 && !ctx.waterAt(ax, ground - 1, az)) deadly = this.deadly(ax, --ground, az);
         const wall = ctx.boxAt(ax, fy + STEP, az) !== 0 && ctx.boxAt(ax, fy, az) !== 0;
         // Climbers go up anything in front of their feet, until over the top.
         climbing = !!s.climbs && ctx.boxAt(ax, fy, az) !== 0;
         // (one already swimming goes on, to get to a bank).
-        const blocked = s.medium === 'land' && !s.flies && !paddling && ((ctx.waterAt(ax, fy, az) && c.mode !== 'flee') || (ground <= fy - FALL && !s.climbs) || (wall && !s.climbs));
+        const blocked = s.medium === 'land' && !s.flies && !paddling && ((ctx.waterAt(ax, fy, az) && c.mode !== 'flee') || (ground <= fy - FALL && !s.climbs) || (wall && !s.climbs) || (deadly && !s.fireproof && molten === 0));
         if (blocked) {
           vx = vz = 0;
           c.goal = null;
@@ -757,8 +788,9 @@ export class Creatures {
   }
 
   add(s: Species, x: number, y: number, z: number, health: number): Creature {
+    const yaw = this.rand() * Math.PI * 2;
     const c: Creature = {
-      id: this.nextId++, species: s, yaw: this.rand() * Math.PI * 2, health, mode: 'idle', goal: null, target: null,
+      id: this.nextId++, species: s, yaw, facing: yaw, gaze: 0, gazeUp: 0, health, mode: 'idle', goal: null, target: null,
       think: this.rand() * THINK_S, cooldown: 0, walk: 0, hurt: 0, path: [], replan: 0, burning: 0, fed: 0, young: 0, hop: this.rand(), maxHealth: health,
       body: { x, y, z, vx: 0, vy: 0, vz: 0, onGround: false, halfWidth: toCells(s.halfWidthM), height: toCells(s.heightM) },
     };
