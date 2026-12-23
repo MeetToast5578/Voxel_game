@@ -1,8 +1,7 @@
 # Handoff: Voxel Game (MeetToast5578/Voxel_game)
 
-Latest work: 0.6.8 visual/menu rework and water/lava seam fixes, merged into `main` via
-[PR #70](https://github.com/MeetToast5578/Voxel_game/pull/70) at `47456f5` on 2026-11-05.
-See the dated entries at the end for implementation, validation and remaining work.
+Latest work: 0.13.0 (visuals) and 0.14.0 (physics), merged into `main` at `24c36dc` on 2026-12-23. **Start with the
+last entry in this file.** Versions 0.7.0 to 0.12.5 have no entry here; `CHANGELOG.md` covers them.
 
 ## Current state (2026-10-31, `main` at 463450a)
 
@@ -1341,3 +1340,43 @@ Next visual work: coarse distant-terrain triangles at short view distances; dire
 art and shore foam; mob head sides/back, hands and facial states; beacon states, held-item actions and authored
 illustrations. Full findings: `docs/visual-artifact-review.md`; production backlog: `docs/texture-asset-audit.md` and
 milestone 19 in `docs/tasks.md`. No further changes have been made to gameplay or assets in this handoff update.
+
+## 2026-12-23 — visual pass and physics pass (0.13.0 and 0.14.0, Claude)
+
+**State:** both are merged, [PR #76](https://github.com/MeetToast5578/Voxel_game/pull/76) (0.13.0) and
+[PR #77](https://github.com/MeetToast5578/Voxel_game/pull/77) (0.14.0, `main` at `24c36dc`). Nothing the owner asked for is
+unfinished. What changed for the player is in `CHANGELOG.md`; the physics plan, with what is done and what is
+left, is `docs/physics-plan.md`.
+
+**The deploy fails:** `check` and `smoke` pass on `24c36dc`, but `deploy` gets a 404 because GitHub Pages is off for this
+repository, so the game is not published there. Only the owner can fix it: Settings → Pages → Source: GitHub Actions, then
+re-run the Deploy workflow.
+
+**Where the physics lives** (all tuning numbers are in `src/config.ts`):
+
+| Part | Code | Tests in `src/tests/` |
+|------|------|-------|
+| Player: swimming, wading, lava, ice, momentum | `src/game/player.ts`, `src/game/physics.ts` | `swimming.test.ts`, `physics.test.ts` |
+| Boats | `src/game/boats.ts`, `src/render/boatMesh.ts`; getting in and out in `src/game/play.ts` | `boats.test.ts` |
+| Falling sand and gravel | `src/sim/falling.ts`, `fall()` in `src/sim/simulation.ts`, `src/render/dropMeshes.ts` | `falling.test.ts` |
+| Creatures, items, arrows, debris | `move()` in `src/creatures/creatures.ts` for creatures | `bodies.test.ts` |
+
+**Checked before the merge:** `npm run check` (361 tests), the benchmark budgets, and sand, boats, ice and lava each played
+in headless Chromium without errors.
+
+**Not checked:** how it feels to play (boat steering and sand damage above all), and frame rate on a real graphics card.
+
+**Known limits:** animals do not avoid lava, and empty boats are not solid.
+
+**Waiting on the owner:**
+- Should dropped items burn in lava? They are safe now. Burning is realistic, but dying in lava would then destroy the
+  player's things.
+- Tuning by play. The numbers to try first are listed in `docs/physics-plan.md`.
+- The big ones, none chosen: loose ground that slides, buildings and trees that collapse, water with volume.
+
+**Tips for the next session:**
+- Run the benchmark on its own; other work at the same time makes it fail.
+- In a cloud session, set `CHROMIUM_PATH=/opt/pw-browsers/chromium` for the smoke and playthrough scripts.
+- `smoke` can fail on a slow CI runner with "edit latency over budget": it did on `main` at `6e19143` (one edit took 3
+  frames instead of 2) and passed on `24c36dc`.
+- A release needs the same version in `package.json`, `package-lock.json` (twice) and the top of `CHANGELOG.md`.
