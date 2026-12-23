@@ -3,6 +3,10 @@
 The newest version comes first. `npm run check` fails if the version at the top here is not the one in
 `package.json`, so the two are changed together.
 
+## 0.15.1 — 2026-12-23
+
+- **Fixed:** landing on the very edge of a block could freeze the game.
+
 ## 0.15.0 — 2026-12-23
 
 Light and life: the sun and the moon cast shadows, water moves, and blows and landings can be felt.
