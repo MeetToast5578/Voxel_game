@@ -25,6 +25,7 @@ export class Particles {
 
   /** A burst of `count` bits of `state` from the centre (x, y, z) of a cell. */
   burst(state: number, x: number, y: number, z: number, count = 8, rand = Math.random): void {
+    if (state === 0) return; // Air has no bits, and no picture: what is under someone at a block's edge can be air.
     for (let k = 0; k < count; k++) {
       if (this.list.length >= CAP) this.list.shift();
       this.list.push({

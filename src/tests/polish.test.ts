@@ -81,6 +81,12 @@ describe('creatures', () => {
   });
 });
 
+it('air makes no bits (landing on a block\'s edge)', () => {
+  const bits = new Particles();
+  bits.burst(0, 0.5, 0.5, 0.5);
+  expect(bits.list).toEqual([]);
+});
+
 it('a leaf sinks slowly and comes to rest', () => {
   const bits = new Particles();
   bits.leaf(S('leaves'), 0.5, 4, 0.5, () => 1);
