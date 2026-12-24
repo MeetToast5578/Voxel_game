@@ -1404,6 +1404,8 @@ this pass are `SUN_SHARE`, `SHADOW_RADIUS_M`, `HIT_STOP_S` and `LOW_HEALTH` in `
 
 ## 2026-12-24 — arenas, trophies, doors and furniture (0.16.0, Claude)
 
+**State:** merged, [PR #81](https://github.com/MeetToast5578/Voxel_game/pull/81) (`main` at `7876e2d`). No work is half done.
+
 The owner asked to go on with the game. This closes the roadmap items that were half done and need no decision: R3.1,
 R3.2, R3.4 and R5.5. What the player sees is in `CHANGELOG.md`.
 
@@ -1420,4 +1422,18 @@ Tests are in `src/tests/arena.test.ts`. The ring is not saved on its own: the al
 **Not checked:** how the arena fight feels, and zombies at a door in the browser (tested in code only). The numbers to try
 are `ARENA_RADIUS_M` and `DOOR_BREACH_S` in `src/config.ts`.
 
-**Waiting on the owner:** everything in the two entries above still holds, GitHub Pages included.
+**Checked before the merge:** `npm run check` (374 tests), the benchmark budgets, smoke, the playthrough, and an arena fight
+and a furnished room in headless Chromium. CI was green on the pull request; its run on
+`main` after the merge had not finished when this was written.
+
+**The deploy still fails:** the build is fine, but publishing `7876e2d` got the same 404, "Ensure GitHub Pages has been
+enabled".
+
+**Known limit:** the flames stand on the ring, so someone at its edge who looks outward sees none, only the message.
+
+**Waiting on the owner:**
+- GitHub Pages: Settings → Pages → Source: GitHub Actions, then re-run the Deploy workflow.
+- Everything else in the two entries above, and the list "Decisions for the owner" in `docs/roadmap.md`.
+
+**Next without a decision:** R8.5 (controller play), R8.7 (the Guide leads the tutorial), R10.1 (faces on creatures), R10.4
+(sky) and R11.1 (split the large files), all in `docs/roadmap.md`.
