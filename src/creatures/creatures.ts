@@ -1,7 +1,7 @@
 import {
   GROUND_ACCEL, ICE_GRIP, LAVA_DENSITY, LAVA_DRAG, LAVA_LIFT, PLAYER_DENSITY, WATER_BOB_DRAG, WATER_DRAG_PER_M,
   CROWD_PUSH_M_S2, CURRENT_ACCEL_M_S2, SAFE_FALL_SPEED_M_S, TERMINAL_SPEED_M_S,
-  BOSS_SPECIAL_S, BOSS_WINDUP_S, DEPTHS_TOP_M, DIVE_M_S, SLAM_RADIUS_M, WINDUP_S, BREED_COOLDOWN_S, FED_S, FOLLOW_M, GROW_UP_S, ARCHER_AIM_S, ARCHER_FAR_M, ARCHER_NEAR_M, ARCHER_SHOT_S, ATTACK_COOLDOWN_S, ATTACK_REACH_M, BLOCK_SIZE_M, BURN_PER_S, BURN_S, DEPTH_TOUGHNESS_PER_100M, SAFE_LIGHT, CREATURE_CAP, CREATURE_FALL_M, DESPAWN_M, FLEE_M, GRAVITY_M_S2, HOSTILE_CAP, HUNT_M,
+  DOOR_BREACH_S, BOSS_SPECIAL_S, BOSS_WINDUP_S, DEPTHS_TOP_M, DIVE_M_S, SLAM_RADIUS_M, WINDUP_S, BREED_COOLDOWN_S, FED_S, FOLLOW_M, GROW_UP_S, ARCHER_AIM_S, ARCHER_FAR_M, ARCHER_NEAR_M, ARCHER_SHOT_S, ATTACK_COOLDOWN_S, ATTACK_REACH_M, BLOCK_SIZE_M, BURN_PER_S, BURN_S, DEPTH_TOUGHNESS_PER_100M, SAFE_LIGHT, CREATURE_CAP, CREATURE_FALL_M, DESPAWN_M, FLEE_M, GRAVITY_M_S2, HOSTILE_CAP, HUNT_M,
   KNOCKBACK_M_S, RUN_FACTOR, SPAWN_INTERVAL_S, SPAWN_MAX_M, SPAWN_MIN_M, STEP_HEIGHT_M, cells, toCells,
 } from '../config';
 import { columnIndex, localIndex, toChunk, toLocal } from '../core/coords';
@@ -49,8 +49,10 @@ export interface Creature {
   tame?: boolean;
   /** A guardian's shrine (its anchor, "x,z"). */
   site?: string;
-  /** A boss summoned at an altar: it leaves twice the treasure. */
-  atAltar?: boolean;
+  /** A boss summoned at an altar: the altar's middle (x, z). It leaves twice the treasure, and the ring holds while it lives. */
+  altar?: readonly [number, number];
+  /** Seconds it has beaten on the closed door in its way. */
+  pounding?: number;
   /** Which way it lies in its bed (default: head toward +x, as in village houses). */
   homeYaw?: number;
   /** Seconds left in a wind-up before its bite lands. */
@@ -81,6 +83,8 @@ export interface CreatureContext {
   playerHolds?: string | null;
   boxAt: BoxAt;
   waterAt: (x: number, y: number, z: number) => boolean;
+  /** Opens the door at a cell. Given only on red nights, when zombies find their way through closed doors. */
+  openDoor?: (x: number, y: number, z: number) => void;
   /** Other bodies in the way that push and are pushed (empty boats). */
   obstacles?: readonly Body[];
   /** Flow of the water in a cell, or null: it carries creatures along. */
@@ -91,6 +95,7 @@ const GRAVITY = toCells(GRAVITY_M_S2);
 const ICE = BLOCKS.byName('ice'), LAVAS = [BLOCKS.byName('lava'), BLOCKS.byName('flowing_lava')];
 /** What no creature walks into, unless fire cannot hurt it. */
 const DEADLY = new Set(['lava', 'flowing_lava', 'fire', 'campfire']);
+const DOOR = BLOCKS.byName('door');
 const STEP = cells(STEP_HEIGHT_M);
 const FALL = cells(CREATURE_FALL_M);
 const THINK_S = 0.25;
@@ -328,7 +333,8 @@ export class Creatures {
     c.replan -= dt;
     if (c.replan <= 0) {
       c.replan = REPLAN_S;
-      const solid = (x: number, y: number, z: number) => ctx.boxAt(x, y, z) !== 0, careful = !c.species.fireproof;
+      const breaches = ctx.openDoor && c.species.key === 'zombie';
+      const solid = (x: number, y: number, z: number) => ctx.boxAt(x, y, z) !== 0 && !(breaches && this.closedDoor(x, y, z)), careful = !c.species.fireproof;
       c.path = findPath(solid, Math.floor(b.x), Math.floor(b.y + 0.01), Math.floor(b.z), Math.floor(t.x), Math.floor(t.y + 0.01),
         Math.floor(t.z), { height: Math.ceil(b.height), step: STEP, fall: FALL - 1, maxNodes: PATH_NODES }, (x, y, z) => careful && this.deadly(x, y, z));
     }
@@ -339,6 +345,28 @@ export class Creatures {
 
   private deadly(x: number, y: number, z: number): boolean {
     return DEADLY.has(BLOCKS.type(this.world.get(x, y, z)).key);
+  }
+
+  private closedDoor(x: number, y: number, z: number): boolean {
+    const s = this.world.get(x, y, z);
+    return s >= DOOR.id && s < DOOR.id + 4;
+  }
+
+  /** A zombie at a closed door (in its own cell or the one ahead) beats on it until it gives. */
+  private breach(c: Creature, ax: number, az: number, dt: number, ctx: CreatureContext): void {
+    const b = c.body, x = Math.floor(b.x), y = Math.floor(b.y + 0.01), z = Math.floor(b.z);
+    const door = this.closedDoor(ax, y, az) ? [ax, az] as const : this.closedDoor(x, y, z) ? [x, z] as const : null;
+    const was = c.pounding ?? 0;
+    c.pounding = door ? was + dt : 0;
+    if (!door) return;
+    // A blow every 0.6 s, heard from 24 m away.
+    if (Math.floor(c.pounding / 0.6) > Math.floor(was / 0.6)) {
+      const near = 1 - Math.hypot(b.x - ctx.player.x, b.y - ctx.player.y, b.z - ctx.player.z) * BLOCK_SIZE_M / 24;
+      if (near > 0) this.events.sound('break', near);
+    }
+    if (c.pounding < DOOR_BREACH_S) return;
+    c.pounding = 0;
+    ctx.openDoor!(door[0], y, door[1]);
   }
 
   private move(c: Creature, dt: number, ctx: CreatureContext): void {
@@ -408,6 +436,7 @@ export class Creatures {
         // Look one cell ahead: no walking into water (land animals), off a cliff, or at a wall too high to step.
         const ax = Math.floor(b.x + (dx / len) * (b.halfWidth + 0.6)), az = Math.floor(b.z + (dz / len) * (b.halfWidth + 0.6));
         const fy = Math.floor(b.y);
+        if (ctx.openDoor && s.key === 'zombie') this.breach(c, ax, az, dt, ctx);
         let ground = fy;
         let deadly = this.deadly(ax, fy, az);
         while (!deadly && ground > fy - FALL - 1 && ctx.boxAt(ax, ground - 1, az) === 0 && !ctx.waterAt(ax, ground - 1, az)) deadly = this.deadly(ax, --ground, az);
@@ -798,9 +827,9 @@ export class Creatures {
     return c;
   }
 
-  save(): [string, number, number, number, number, number][] {
+  save(): (string | number)[][] {
     // Villagers are not saved: they come back to their houses' beds.
-    return this.list.filter((c) => !c.home).map((c) => [c.species.key, c.body.x, c.body.y, c.body.z, c.health, c.tame ? 1 : 0]);
+    return this.list.filter((c) => !c.home).map((c) => [c.species.key, c.body.x, c.body.y, c.body.z, c.health, c.tame ? 1 : 0, ...(c.altar ?? [])]);
   }
 
   load(saved: unknown): void {
@@ -811,6 +840,7 @@ export class Creatures {
       if (s && [1, 2, 3, 4].every((k) => Number.isFinite(e[k]))) {
         const c = this.add(s, e[1], e[2], e[3], Math.max(1, e[4]));
         if (e[5] === 1) c.tame = true;
+        if (s.boss && Number.isFinite(e[6]) && Number.isFinite(e[7])) c.altar = [e[6], e[7]];
       }
     }
   }
