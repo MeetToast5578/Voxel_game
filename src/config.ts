@@ -441,6 +441,10 @@ export const BOSS_WINDUP_S = 0.7;
 /** Seconds between a boss's named attacks (less once enraged), and the reach of the Slime King's slam. */
 export const BOSS_SPECIAL_S = 6;
 export const SLAM_RADIUS_M = 2.4;
+/** The ring round an altar that holds the player in while the boss called there lives. */
+export const ARENA_RADIUS_M = 14;
+/** Seconds a zombie beats on a closed door before it opens, on a red night. */
+export const DOOR_BREACH_S = 3;
 /** The Matriarch's dive speed. */
 export const DIVE_M_S = 7;
 /** Creatures do not walk off drops deeper than this. */

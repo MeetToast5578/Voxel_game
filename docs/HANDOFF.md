@@ -1,7 +1,7 @@
 # Handoff: Voxel Game (MeetToast5578/Voxel_game)
 
-Latest work: 0.15.0 (shadows, water, creature life, hit feel), on 2026-12-23, after 0.13.0 (visuals) and 0.14.0
-(physics). **Start with the last entry in this file.** Versions 0.7.0 to 0.12.5 have no entry here; `CHANGELOG.md` covers them.
+Latest work: 0.16.0 (boss arenas, trophies, doors on red nights, furniture), on 2026-12-24. **Start with the last
+entry in this file.** Versions 0.7.0 to 0.12.5 have no entry here; `CHANGELOG.md` covers them.
 
 ## Current state (2026-10-31, `main` at 463450a)
 
@@ -1401,3 +1401,23 @@ software, where they are slow), and how the hits and landings feel.
 
 **Waiting on the owner:** everything listed in the entry above still holds, GitHub Pages included. The numbers to try for
 this pass are `SUN_SHARE`, `SHADOW_RADIUS_M`, `HIT_STOP_S` and `LOW_HEALTH` in `src/config.ts`.
+
+## 2026-12-24 — arenas, trophies, doors and furniture (0.16.0, Claude)
+
+The owner asked to go on with the game. This closes the roadmap items that were half done and need no decision: R3.1,
+R3.2, R3.4 and R5.5. What the player sees is in `CHANGELOG.md`.
+
+| Part | Code |
+|------|------|
+| The ring round an altar | `arena`, `holdArena()` and `altarHere()` in `src/game/play.ts`; its flames in `src/main.ts` |
+| Zombies and doors | `breach()` in `src/creatures/creatures.ts`; `openDoor` is passed only on a red night |
+| Trophies, furniture | `src/engine/blocks.ts` (`wall: true` hangs a block on a wall), art in `src/render/paintedArt.ts` |
+
+Furniture comes in plain planks only; the roadmap's set for each wood is not made.
+
+Tests are in `src/tests/arena.test.ts`. The ring is not saved on its own: the altar's place is saved with the boss.
+
+**Not checked:** how the arena fight feels, and zombies at a door in the browser (tested in code only). The numbers to try
+are `ARENA_RADIUS_M` and `DOOR_BREACH_S` in `src/config.ts`.
+
+**Waiting on the owner:** everything in the two entries above still holds, GitHub Pages included.

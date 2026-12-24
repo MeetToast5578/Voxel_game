@@ -11,7 +11,7 @@ export const TILE_NAMES: readonly string[] = [...new Set([
   ...BLOCKS.types.filter((t) => t.layer !== 'none')
     .flatMap((t) => t.variantTiles ?? [t.tiles.top, t.tiles.side, t.tiles.bottom, ...(t.front ? [t.front] : []), ...(t.variantFaces?.flatMap(f => [f.top,f.side,f.bottom]) ?? [])]),
   ...Array.from({ length: 10 }, (_, i) => 'crack_' + i),
-  ...EXTRA_TILE_NAMES, 'ember_pickaxe', 'ember_chestplate', ...REWORK_TILE_NAMES,
+  ...EXTRA_TILE_NAMES, 'ember_pickaxe', 'ember_chestplate', 'chandelier_item', ...REWORK_TILE_NAMES,
 ])];
 
 export function tileIndex(name: string): number {
@@ -26,7 +26,7 @@ export function itemTile(state: number, upgrade = 0): string {
   if(t.key==='wheat')return 'harvested_wheat';
   if(t.key==='carrots')return 'harvested_carrot';
   if(t.key==='potatoes')return 'harvested_potato';
-  if(t.key==='torch'||t.key==='lantern')return t.key+'_item';
+  if(t.key==='torch'||t.key==='lantern'||t.key==='chandelier')return t.key+'_item';
   if(upgrade>0&&t.tool?.kind==='pickaxe')return 'ember_pickaxe';
   if(upgrade>0&&t.armour?.slot===1)return 'ember_chestplate';
   const faces = t.variantFaces?.[state-t.id] ?? t.tiles;

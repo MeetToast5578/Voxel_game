@@ -86,7 +86,8 @@ const LADDER_WALL = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]] as const;
 for (let v = 0; v < 4; v++) HOLDERS.set(S('ladder', v), [LADDER_WALL[v]!]);
 HOLDERS.set(S('lantern'), [[0, 1, 0], [0, -1, 0]]);
 HOLDERS.set(S('torch'), [[0, -1, 0]]);
-for(const key of ['sign','item_frame'])for(let v=0;v<4;v++){const [x,z]=[[1,0],[-1,0],[0,1],[0,-1]][v]!;HOLDERS.set(S(key,v),[[-x!,0,-z!]]);}
+HOLDERS.set(S('chandelier'), [[0, 1, 0]]);
+for(const t of BLOCKS.types)if(t.wall)for(let v=0;v<t.variants;v++){const [x,z]=[[1,0],[-1,0],[0,1],[0,-1]][v%4]!;HOLDERS.set(t.id+v,[[-x!,0,-z!]]);}
 for (const s of HOLDERS.keys()) NEEDS_SUPPORT[s] = 1;
 const LEAF_REACH = cells(LEAF_REACH_M);
 const SAPLING_TYPE = BLOCKS.typeIndex[BLOCKS.state('sapling')]!;

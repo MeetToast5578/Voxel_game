@@ -82,6 +82,8 @@ export interface BlockType {
   readonly emptiesTo?: string;
   /** What a furnace makes of it. */
   readonly smeltsTo?: string;
+  /** Hangs on the wall behind it (variant % 4 is the way it faces: +x, -x, +z, -z), and falls off without one. */
+  readonly wall?: boolean;
   /** It falls off without a solid cell below (plants, torches). */
   readonly needsSupport?: boolean;
 }
@@ -362,6 +364,12 @@ const BASE: BlockSpec[] = [
 const PANEL: Record<number, Box> = { 0: [13, 0, 0, 16, 16, 16], 1: [0, 0, 0, 3, 16, 16], 2: [0, 0, 13, 16, 16, 16], 3: [0, 0, 0, 16, 16, 3] };
 const DECOR_PANEL: readonly Box[][] = [[[0,2,2,2,14,14]],[[14,2,2,16,14,14]],[[2,2,0,14,14,2]],[[2,2,14,14,14,16]]];
 const TURN = [2, 3, 1, 0];
+/** A box flat against the wall behind it: `d` deep, `m` in from the cell's edges. */
+const onWall = (v: number, d: number, m: number): Box[] => [([[0, m, m, d, 16 - m, 16 - m], [16 - d, m, m, 16, 16 - m, 16 - m],
+  [m, m, 0, 16 - m, 16 - m, d], [m, m, 16 - d, 16 - m, 16 - m, 16]] as const)[v % 4]!];
+const PAINTINGS = ['painting_hills', 'painting_sea', 'painting_embers'];
+/** Every boss that leaves a treasure bag and a trophy: its species key and name. */
+const BOSSES = [['king_slime', 'Slime King'], ['gloom_matriarch', 'Gloom Matriarch'], ['warden', 'Ember Warden'], ['frost_colossus', 'Frost Colossus'], ['hive_mother', 'Hive Mother'], ['sandmaw', 'Sandmaw'], ['deep_heart', 'The Deep Heart']] as const;
 const HIGH_HALF: Record<number, Box> = { 0: [8, 8, 0, 16, 16, 16], 1: [0, 8, 0, 8, 16, 16], 2: [0, 8, 8, 16, 16, 16], 3: [0, 8, 0, 16, 16, 8] };
 const STAIR_MATERIALS = ['planks', 'cobblestone', 'stone', 'brick', 'sandstone'];
 // Gold sits between iron and diamond: the fastest to dig with of the early tiers, but it wears out quickly.
@@ -431,6 +439,22 @@ function gameplay(): BlockSpec[] {
       boxes: () => [[0, 13, 0, 16, 16, 16], [6, 0, 6, 10, 13, 10]] },
     { key: 'candle', name: 'Candle', tiles: all('candle'), shape: 'boxes', hardness: 0, density: 300, lightEmission: 11, needsSupport: true,
       solid: false, blocksSky: false, opaque: false, supports: false, layer: 'cutout', boxes: () => [[6, 0, 6, 10, 7, 10]] },
+    { key: 'shelf', name: 'Shelf', tiles: all('planks'), front: 'shelf_front', shape: 'boxes', variants: 4, wall: true, boxes: (v) => onWall(v, 6, 0),
+      hardness: 1, density: 600, ...wood, blocksSky: false, opaque: false },
+    { key: 'banner', name: 'Banner', tiles: all('banner'), shape: 'boxes', variants: 4, wall: true, boxes: (v) => onWall(v, 1, 0), layer: 'cutout',
+      solid: false, blocksSky: false, supports: false, hardness: 0.3, density: 200, ...wood },
+    // Variant: the way it faces, plus 4 for each further picture.
+    { key: 'painting', name: 'Painting', tiles: all(PAINTINGS[0]!), shape: 'boxes', variants: 4 * PAINTINGS.length, wall: true, boxes: (v) => onWall(v, 1, 1),
+      variantFaces: Array.from({ length: 4 * PAINTINGS.length }, (_, v) => all(PAINTINGS[v >> 2]!)), solid: false, opaque: false, blocksSky: false,
+      supports: false, hardness: 0.3, density: 200, ...wood },
+    // A chandelier hangs from the ceiling on its chain: four lamps on crossed arms.
+    { key: 'chandelier', name: 'Chandelier', tiles: all('chandelier_metal'), shape: 'boxes', solid: false, opaque: false, blocksSky: false, supports: false,
+      lightEmission: 15, hardness: 0.5, density: 2000, mineWith: 'pickaxe',
+      boxes: () => [[7, 9, 7, 9, 16, 9], [6, 5, 6, 10, 9, 10], [2, 6, 7, 14, 8, 9], [7, 6, 2, 9, 8, 14],
+        [0, 6, 6, 4, 10, 10], [12, 6, 6, 16, 10, 10], [6, 6, 0, 10, 10, 4], [6, 6, 12, 10, 10, 16]] },
+    // A boss's trophy, from its treasure bag: its face on a plaque.
+    ...BOSSES.map(([key, name]): BlockSpec => ({ key: `${key}_trophy`, name: `Trophy (${name})`, tiles: all('planks'), front: `${key}_trophy`, shape: 'boxes',
+      variants: 4, wall: true, boxes: (v) => onWall(v, 3, 1), solid: false, opaque: false, blocksSky: false, supports: false, hardness: 0.5, density: 600, mineWith: 'axe' })),
     // A bed covers two cells: variant facing + 4 for the head end.
     { key: 'bed', name: 'Bed', tiles: { top: 'bed_top', side: 'bed_side', bottom: 'planks' }, shape: 'boxes', variants: 8,
       variantFaces:Array.from({length:8},(_,v)=>({top:v<4?'bed_top':'bed_head_'+(v-4),side:'bed_side',bottom:'planks'})),
@@ -453,8 +477,8 @@ function gameplay(): BlockSpec[] {
     plant('sapling', 'Sapling', { variants: SAPLING_SPECIES.length, variantFaces: SAPLING_SPECIES.map(s => all(s + '_sapling')), fuel: 5 }),
     { key:'trading_post',name:'Trading Post',variants:4,front:'post_front',tiles:{top:'post_top',side:'post_side',bottom:'planks'},hardness:2,...wood },
     { key:'ember_forge',name:'Ember Forge',variants:4,front:'forge_front',tiles:{top:'forge_top',side:'forge_side',bottom:'obsidian'},hardness:5,mineWith:'pickaxe',lightEmission:10 },
-    { key:'sign',name:'Sign',tiles:all('sign'),variants:4,shape:'boxes',boxes:v=>DECOR_PANEL[v]!,layer:'cutout',solid:false,blocksSky:false,supports:false,hardness:.5,...wood },
-    { key:'item_frame',name:'Item Frame',tiles:all('frame_empty'),variants:4,shape:'boxes',boxes:v=>DECOR_PANEL[v]!,layer:'cutout',solid:false,blocksSky:false,supports:false,hardness:.5,...wood },
+    { key:'sign',name:'Sign',tiles:all('sign'),variants:4,wall:true,shape:'boxes',boxes:v=>DECOR_PANEL[v]!,layer:'cutout',solid:false,blocksSky:false,supports:false,hardness:.5,...wood },
+    { key:'item_frame',name:'Item Frame',tiles:all('frame_empty'),variants:4,wall:true,shape:'boxes',boxes:v=>DECOR_PANEL[v]!,layer:'cutout',solid:false,blocksSky:false,supports:false,hardness:.5,...wood },
     item('trade_coin','Trade Coin'),
     item('gel', 'Gel', { fuel: 20 }),
     item('slime_crown', 'Gel Crown', { maxStack: 1 }),
@@ -513,8 +537,7 @@ function gameplay(): BlockSpec[] {
     ...ACCESSORIES.map(([key, name, accessory]) => item(key, name, { maxStack: 1, accessory })),
     item('glass_bottle', 'Glass Bottle'),
     item('grappling_hook', 'Grappling Hook', { maxStack: 1 }),
-    ...([['king_slime', 'Slime King'], ['gloom_matriarch', 'Gloom Matriarch'], ['warden', 'Ember Warden'], ['frost_colossus', 'Frost Colossus'], ['hive_mother', 'Hive Mother'], ['sandmaw', 'Sandmaw'], ['deep_heart', 'The Deep Heart']] as const)
-      .map(([key, name]) => item(`${key}_bag`, `Treasure Bag (${name})`, { maxStack: 8, bag: key })),
+    ...BOSSES.map(([key, name]) => item(`${key}_bag`, `Treasure Bag (${name})`, { maxStack: 8, bag: key })),
     ...POTIONS.map(([key, name, potion]) => item(key, name, { maxStack: 8, potion })),
     item('bucket', 'Bucket', { maxStack: 16 }),
     item('water_bucket', 'Water bucket', { maxStack: 1, emptiesTo: 'bucket' }),

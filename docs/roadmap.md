@@ -100,11 +100,11 @@ Every task also passes `npm run check`, `npm run benchmark -- --assert` and `npm
 
 ## R3. Bosses and events
 
-- [~] **R3.1 Boss arenas (M)** (18.D4 rest). 0.8.0: altars (two bags for a boss summoned there); no barrier yet. An altar structure appears in each biome region: a flat ring with
+- [x] **R3.1 Boss arenas (M)** (18.D4 rest). Done: altars in 0.8.0 (two bags for a boss summoned there), the ring of fire in 0.16.0. An altar structure appears in each biome region: a flat ring with
   pillars. Using a summon item away from an altar asks the player to find one, or works with a weaker reward
   (**Decide**). The fight closes the arena with a temporary barrier.
   **Done when:** a test summons at an altar, and the barrier lifts on a win or on death.
-- [x] **R3.2 Treasure bags (S).** Done in 0.7.6 (no trophy block yet). Each boss drops one bag with its unique loot, so nothing is lost in lava. The bag
+- [x] **R3.2 Treasure bags (S).** Done in 0.7.6, trophies in 0.16.0. Each boss drops one bag with its unique loot, so nothing is lost in lava. The bag
   holds a trophy block for display.
   **Done when:** opening a bag gives the listed loot.
 - [x] **R3.3 New bosses (L, one at a time).** Done: Frost Colossus (0.9.1), Hive Mother (0.9.2), Sandmaw (0.9.3), the Deep Heart (0.10.1); no arenas of their own yet.
@@ -115,7 +115,7 @@ Every task also passes `npm run check`, `npm run benchmark -- --assert` and `npm
 
   Each has its own summon item, arena and loot.
   **Done when:** each boss passes the R2.2 phase test and its loot test.
-- [x] **R3.4 Night events (M).** Done in 0.7.6 (zombies do not open doors yet).
+- [x] **R3.4 Night events (M).** Done in 0.7.6; zombies open doors since 0.16.0.
   - **Red Night:** a red moon, about 1 night in 8. Twice the monsters, zombies open doors, and more loot.
   - **Slime Rain:** slimes fall from the sky by day, and a big slime ends it.
 
@@ -213,7 +213,7 @@ Every task also passes `npm run check`, `npm run benchmark -- --assert` and `npm
 - [x] **R5.4 Townsfolk talk (S).** Done in 0.8.3 (in the trade screen, not a speech bubble). Short spoken lines that depend on the time, the weather, nearby events and their
   job, shown in a speech bubble.
   **Done when:** each NPC has at least eight lines and the bubble shows.
-- [~] **R5.5 Furniture (M).** 0.8.3: chair, table and candle; shelves, banners, chandeliers and paintings remain. A furniture set in each wood type:
+- [x] **R5.5 Furniture (M).** Done: chair, table and candle in 0.8.3; shelf, banner, painting and chandelier in 0.16.0. One set in plain planks; no set for each wood yet. A furniture set in each wood type:
   - chairs, tables and shelves;
   - banners, candles and chandeliers;
   - paintings that use existing art.

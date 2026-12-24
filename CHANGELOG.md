@@ -3,6 +3,18 @@
 The newest version comes first. `npm run check` fails if the version at the top here is not the one in
 `package.json`, so the two are changed together.
 
+## 0.16.0 — 2026-12-24
+
+Closed arenas, trophies, broken-in doors and the rest of the furniture.
+
+- **Boss arenas:** a boss called at an altar closes a ring of fire 14 m around it. You cannot walk out until the boss
+  falls. If you die you come back outside, free to walk in again or stay away. Bosses called anywhere else close nothing.
+- **Trophies:** every boss's treasure bag also holds its trophy, a plaque to hang on a wall.
+- **Red nights:** zombies come through closed doors. They beat on a door for 3 seconds, which you can hear, before it opens.
+- **Furniture:** shelves, banners, paintings (three pictures; where one hangs decides which it shows) and chandeliers,
+  all made at the workbench. A chandelier hangs from a ceiling and lights the whole room.
+- **Fixed:** the boss's health bar covered the messages at the top of the screen.
+
 ## 0.15.1 — 2026-12-23
 
 - **Fixed:** landing on the very edge of a block could freeze the game.

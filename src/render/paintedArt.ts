@@ -1056,3 +1056,43 @@ Object.assign(ICONS as Record<string, Icon>, {
     '................',
     '................']],
 });
+
+/** A boss's trophy: its face (12×12) on a wooden plaque with a brass rim. */
+const plaque = (palette: Record<string, string>, face: readonly string[]): Icon => [{ '#': '#6e4a2c', '+': '#8a6238', '=': '#c8963c', '-': '#4a3020', ...palette }, [
+  '-==============-', '=++++++++++++++=', ...face.map((r) => `=#${r.replaceAll('.', '#')}#=`), '=##############=', '-==============-']];
+Object.assign(ICONS as Record<string, Icon>, {
+  king_slime_trophy: plaque({ g: '#4aa848', G: '#8ce07a', d: '#2e7434', k: '#14201a', w: '#ffffff', y: '#f0c040', Y: '#fff0a0', r: '#d04040' }, [
+    '..y..yy..y..', '..yy.YY.yy..', '..yyyrryyy..', '...gggggg...', '..gGGggggg..', '.gGGggggggg.', '.ggkwggkwgg.', 'gggkkggkkggd', 'ggggggggggdd', 'gggkkkkkkgdd', '.dggggggddd.', '..dddddddd..']),
+  gloom_matriarch_trophy: plaque({ p: '#6a4a98', P: '#a888d8', d: '#40285e', y: '#e8ff90', k: '#1c1428' }, [
+    '.P........P.', '..P......P..', '...P....P...', 'pp..pppp..pp', 'pPpppPPpppPp', 'pPPpPPPPpPPp', 'pPpyypPyypPp', 'ppdyykkyydpp', '.pdpppppPdp.', '..dppkkppd..', '...dppppd...', '....dddd....']),
+  warden_trophy: plaque({ s: '#3a343c', S: '#5c545e', r: '#e04a20', y: '#ffc850', d: '#221e26' }, [
+    's..........s', 'ss........ss', 'sS.ssssss.Ss', '.SsSSSSSSsS.', '..sSSSSSSs..', '..srrSSrrs..', '..sryssyrs..', '..sSSrrSSs..', '..dSrrrrSd..', '..dSyryrSd..', '...dSSSSd...', '....dddd....']),
+  frost_colossus_trophy: plaque({ i: '#8cc4e4', I: '#dcf4ff', d: '#4a80ac', b: '#1c3c5c', w: '#ffffff' }, [
+    '..I..II..I..', '..Ii.Ii.Ii..', '.iIIiIIiIIi.', '.iIIIIIIIii.', '.iiddIIddii.', '.iibwiibwii.', '.iibbiibbii.', '.diiiddiiid.', '.diiiiiiiid.', '.ddbbbbbbdd.', '..dIdIdIdd..', '...dddddd...']),
+  hive_mother_trophy: plaque({ y: '#e8b428', Y: '#ffe070', k: '#2a2016', r: '#c03828', w: '#ffb0a0' }, [
+    '.k........k.', '..k......k..', '...kyyyyk...', '..yYYYYyyy..', '.yYYYyyyyyy.', '.rrrkyykrrr.', '.rwrrkkrwrr.', '.rrrkyykrrr.', '.kkkkkkkkkk.', '..yyyyyyyy..', '..kk.kk.kk..', '...k....k...']),
+  sandmaw_trophy: plaque({ s: '#d8b070', S: '#f0d49a', d: '#a07840', r: '#a03838', k: '#401820', w: '#fff8e8' }, [
+    '...ssssss...', '..sSSSSsss..', '.sSwrrrrwss.', 'sSrwrrrrwrsd', 'sSrrkwwkrrsd', 'swwkkkkkkwwd', 'swwkkkkkkwwd', 'sSrrkwwkrrsd', 'ssrwrrrrwrdd', '.sswrrrrwdd.', '..sssssddd..', '...dddddd...']),
+  deep_heart_trophy: plaque({ r: '#a82820', R: '#e85830', y: '#ffd060', w: '#fff6d0', d: '#5a1418' }, [
+    '..RRR..RRR..', '.RRRRrrRRRr.', 'RRyRRRRRyRrr', 'RyyyRRRyyyrr', 'RRywyRywyRrr', 'rRRyywwyyrrr', '.rRRywwyrrd.', '..rRyyyyrd..', '..rrRyyRrd..', '...rrRRrd...', '....rrrd....', '.....dd.....']),
+  shelf_front: [{ '=': '#a87848', '-': '#6e4a2c', '#': '#4a3020', r: '#a83a30', R: '#c85a48', b: '#3a5a98', B: '#5a80c0', g: '#4a7a48', y: '#d8a840', w: '#e8dcc0', j: '#7ab0b8', J: '#b8e0e0', t: '#b86a40', T: '#d88a58', l: '#5aa048' }, [
+    '================', '-##############-', '-#rR#bB#g####l#-', '-#rRybB#gw##ll#-', '-#rRybBrgw#lll#-', '-#rRybBrgw##tt#-', '-#rRybBrgw#tTt#-', '================',
+    '----------------', '-##############-', '-##jj##Rrb#yg##-', '-#jJj##Rrbwyg##-', '-#jJj#gRrbwygB#-', '-#jJj#gRrbwygB#-', '-#jjj#gRrbwygB#-', '================']],
+  banner: [{ w: '#8a6040', W: '#b88a5a', r: '#a02c2c', R: '#c84038', d: '#701c24', y: '#f0c050', Y: '#fff0a0' }, [
+    'wWWWWWWWWWWWWWWw', '..drRRrrrrrrrd..', '..drRRrrrrrrrd..', '..dyyyyyyyyyyd..', '..drRRryyrrrrd..', '..drRryYyrrrrd..', '..drRryYyyrrrd..', '..drryyYYyyrrd..',
+    '..drryYYYYyrrd..', '..drryyYYyyrrd..', '..drrryyyyrrrd..', '..dyyyyyyyyyyd..', '..drrrrrrrrrrd..', '..drrrd..drrrd..', '..drrd....drrd..', '..ddd......ddd..']],
+  painting_hills: [{ '#': '#8a6238', '+': '#c8963c', s: '#8cc8e8', S: '#c8e8f4', w: '#ffffff', y: '#ffe890', m: '#7888a0', M: '#a8b4c4', g: '#5a9848', G: '#80bc58', d: '#38683a', b: '#4a80c0' }, [
+    '+##############+', '#ssssssssssssss#', '#sswwssssssyyss#', '#swwwwssssyyyys#', '#ssssssssssyyss#', '#SSSSSwSSSSSSSS#', '#SSSSwMmSSSSSSS#', '#SSSwMmmmSSSMSS#',
+    '#SSMMmmmmmSMmmS#', '#GGGMmmmGGGGmmG#', '#GGGGGGGGgggGGG#', '#gdgGGGbbgggggg#', '#dddgGbbgggdggg#', '#gdggbbbggdddgg#', '#ggggbbbbggdggg#', '+##############+']],
+  painting_sea: [{ '#': '#8a6238', '+': '#c8963c', o: '#f0a060', O: '#f8c888', p: '#d87878', y: '#fff0b0', b: '#2c5c8c', B: '#4a88b4', l: '#a8d4e0', k: '#4a3020', w: '#f4ecd8', W: '#d8ccb0' }, [
+    '+##############+', '#pppppppppppppp#', '#pppooooopppppp#', '#oooooooooooopp#', '#oooowoooooyyoo#', '#ooowwooooyyyyo#', '#OOwwwkWOOyyyyO#', '#OwwwwkWWOOOOOO#',
+    '#OwwwwkWWWOOOOO#', '#OOOOOkOOOOOOOO#', '#bbkkkkkkkbByyB#', '#bBbkkkkkbbbyBb#', '#bbbbbbbbBBbybb#', '#BBlbbbBbbbbyBb#', '#bbbbBBbbbllbbb#', '+##############+']],
+  painting_embers: [{ '#': '#8a6238', '+': '#c8963c', k: '#1c1420', K: '#34242c', r: '#a83020', o: '#e86c28', y: '#ffd060', s: '#5a3a3c' }, [
+    '+##############+', '#kkkkkkkkkkkkkk#', '#kkkkokkkkkkokk#', '#kkkkkkkskkkkkk#', '#kokkkkssskkkkk#', '#kkkkksyossksKk#', '#kKkkssyorsssKk#', '#KKKsssoyrsssKK#',
+    '#KKsssroyrrsssK#', '#KssssroyorsssK#', '#ssssrooyorrsss#', '#sssrroyyoorrss#', '#rrooooyyyooorr#', '#ooyyyyyyyyyyoo#', '#royooyyooyoorr#', '+##############+']],
+  chandelier_metal: [{ g: '#c8963c', G: '#f0c868', o: '#8a6024' }, [
+    'GGGGGGGGGGGGGGGG', ...Array.from({ length: 14 }, () => 'Gggggggggggggggo'), 'oooooooooooooooo']],
+  chandelier_item: [{ g: '#c8963c', G: '#f0c868', y: '#ffe890', o: '#f08a28' }, [
+    '.......GG.......', '.......gg.......', '.......GG.......', '.......gg.......', '.......GG.......', '..y....yy....y..', '.yoy..yooy..yoy.', '.yoy..yooy..yoy.',
+    '..o....oo....o..', '.GGG..GGGG..GGG.', '.ggg..Gggg..ggg.', '..gGGGGggGGGGg..', '...ggggggggggg..', '.......gg.......', '................', '................']],
+});

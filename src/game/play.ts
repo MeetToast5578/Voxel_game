@@ -1,4 +1,4 @@
-import { RAID_FROM_M, RAID_MIN_HOMES, RAID_SHARE, RAID_SIZE, DEPTHS_TOP_M, METEOR_CHANCE, NIGHT_GROWTH_MAX, NIGHT_GROWTH_PER_DAY, ARROW_KINDS, BOOMERANG_DAMAGE, BOOMERANG_OUT_S, BOOMERANG_SPEED_M_S, EMBER_BURN_S, HAMMER_DAMAGE, HAMMER_SLOW, KNIFE_DAMAGE, KNIFE_SPEED_M_S, SPEAR_ARC_RAD, SPEAR_DAMAGE, SPEAR_REACH, EVENTS_FROM_DAY, RED_NIGHT_CHANCE, SLIME_RAIN_CHANCE, SLIME_RAIN_EVERY_S, SLIME_RAIN_KILLS, HOOK_RANGE_M, TIER_DAMAGE, ARMOUR_CAP, ARMOUR_PER_POINT, MAX_HEALTH, ACCESSORY_SLOTS, AXE_ARC_RAD, CRIT_CHANCE, CRIT_FACTOR, KNOCKBACK_FACTOR, SWORD_ARC_RAD, LIGHTNING_DAMAGE, LIGHTNING_REACH_M, FISH_MAX_S, FISH_MIN_S, BLOCK_SIZE_M, BOAT_FLOOR, BOAT_HEIGHT, BOAT_LOADED_DENSITY, WATER_DENSITY, ARROW_DAMAGE, ARROW_SPEED_M_S, BOLT_SPEED_M_S, BOW_DRAW_S, AXE_DAMAGE, BUILD_CELLS_PER_TICK, CAMPFIRE_COOK_S, CAMPFIRE_SLOTS, DIFFICULTY, PLAYER_ATTACK_COOLDOWN_S, SWORD_DAMAGE, type Difficulty, BUILD_MAX_M, DROP_PICKUP_DELAY_S, DROP_THROW_M_S, HAND_DAMAGE, REACH_M, REPEAT_S, TOOL_DAMAGE, UNDO_STEPS, cells, toCells } from '../config';
+import { ARENA_RADIUS_M, RAID_FROM_M, RAID_MIN_HOMES, RAID_SHARE, RAID_SIZE, DEPTHS_TOP_M, METEOR_CHANCE, NIGHT_GROWTH_MAX, NIGHT_GROWTH_PER_DAY, ARROW_KINDS, BOOMERANG_DAMAGE, BOOMERANG_OUT_S, BOOMERANG_SPEED_M_S, EMBER_BURN_S, HAMMER_DAMAGE, HAMMER_SLOW, KNIFE_DAMAGE, KNIFE_SPEED_M_S, SPEAR_ARC_RAD, SPEAR_DAMAGE, SPEAR_REACH, EVENTS_FROM_DAY, RED_NIGHT_CHANCE, SLIME_RAIN_CHANCE, SLIME_RAIN_EVERY_S, SLIME_RAIN_KILLS, HOOK_RANGE_M, TIER_DAMAGE, ARMOUR_CAP, ARMOUR_PER_POINT, MAX_HEALTH, ACCESSORY_SLOTS, AXE_ARC_RAD, CRIT_CHANCE, CRIT_FACTOR, KNOCKBACK_FACTOR, SWORD_ARC_RAD, LIGHTNING_DAMAGE, LIGHTNING_REACH_M, FISH_MAX_S, FISH_MIN_S, BLOCK_SIZE_M, BOAT_FLOOR, BOAT_HEIGHT, BOAT_LOADED_DENSITY, WATER_DENSITY, ARROW_DAMAGE, ARROW_SPEED_M_S, BOLT_SPEED_M_S, BOW_DRAW_S, AXE_DAMAGE, BUILD_CELLS_PER_TICK, CAMPFIRE_COOK_S, CAMPFIRE_SLOTS, DIFFICULTY, PLAYER_ATTACK_COOLDOWN_S, SWORD_DAMAGE, type Difficulty, BUILD_MAX_M, DROP_PICKUP_DELAY_S, DROP_THROW_M_S, HAND_DAMAGE, REACH_M, REPEAT_S, TOOL_DAMAGE, UNDO_STEPS, cells, toCells } from '../config';
 import { bagLoot, lootOf, type Creature, type Creatures } from '../creatures/creatures';
 import { AIR, BLOCKS, fluidHeight16, POTIONS, SET_BONUSES, SOLID, type BlockType } from '../engine/blocks';
 import type { World } from '../engine/world';
@@ -591,7 +591,7 @@ export class Play {
       this.toast('The slimes stop falling... the Slime King has come!', 5);
     }
     // A boss leaves one treasure bag, so nothing it drops is lost in lava or water.
-    const loots = c.species.boss || c.species.guardian ? [{ state: BLOCKS.state(`${c.species.key}_bag`), count: c.atAltar ? 2 : 1 }] : lootOf(c);
+    const loots = c.species.boss || c.species.guardian ? [{ state: BLOCKS.state(`${c.species.key}_bag`), count: c.altar ? 2 : 1 }] : lootOf(c);
     for (const loot of loots) {
       entry.drops.add(BLOCKS.type(loot.state).key);
       this.drop(loot, c.body.x, c.body.y, c.body.z);
@@ -1299,6 +1299,50 @@ export class Play {
     return cells;
   }
 
+  /** Opens the closed door at a cell, or closes the open one. */
+  turnDoor(x: number, y: number, z: number): void {
+    const v = BLOCKS.variant(this.world.get(x, y, z)), next = DOOR.id + (v < 4 ? v + 4 : v - 4);
+    for (const [cx, cy, cz] of this.doorCells(x, y, z)) this.setBlock(cx, cy, cz, next);
+  }
+
+  /** The middle of the boss altar the player stands at, if one was built here. */
+  private altarHere(): [number, number] | undefined {
+    const [x, y, z] = this.feet, cx = Math.floor(x), cz = Math.floor(z);
+    for (const s of sitesNear(this.seed, cx, cz, cx, cz)) {
+      if (s.kind !== 'altar') continue;
+      const base = (this.mapGen ??= new Generator(this.seed)).structureBase('altar', s.x, s.z);
+      if (base !== null && Math.abs(y - base) < 8) return [s.x + 0.5, s.z + 0.5];
+    }
+    return undefined;
+  }
+
+  /** The ring that closes round an altar while the boss called there lives, or null. */
+  get arena(): readonly [x: number, z: number] | null {
+    return (this.mode === 'survival' && this.creatures?.list.find((c) => c.altar)?.altar) || null;
+  }
+
+  /**
+   * Keeps the player inside the arena: call right after they moved from `from`. Only a step across the ring is held
+   * back, so whoever is outside already (after a death, or a waystone) stays free and may walk in.
+   */
+  holdArena(player: Player, from: { x: number; y: number; z: number }, boxAt: BoxAt): void {
+    const arena = this.arena, b = player.body, r = toCells(ARENA_RADIUS_M);
+    if (!arena || this.survival.dead) return;
+    const dx = b.x - arena[0], dz = b.z - arena[1], d = Math.hypot(dx, dz);
+    if (d <= r || Math.hypot(from.x - arena[0], from.z - arena[1]) > r) return;
+    // Back onto the ring, or to where they came from when a block is in the way there.
+    b.x = arena[0] + (dx / d) * r * 0.9999;
+    b.z = arena[1] + (dz / d) * r * 0.9999;
+    if (overlapsSolid(b, boxAt)) Object.assign(b, { x: from.x, y: from.y, z: from.z });
+    for (const m of player.boat ? [b, player.boat.body] : [b]) {
+      const out = (m.vx * dx + m.vz * dz) / d;
+      if (out > 0) { m.vx -= (out * dx) / d; m.vz -= (out * dz) / d; }
+      m.x = b.x;
+      m.z = b.z;
+    }
+    if (!this.message) this.toast('The ring holds until the boss falls.', 2);
+  }
+
   /** Right click: use the targeted block (door, table, furnace, bed), eat, or place the held block. */
   private use(player: Player, placeOnly = false): void {
     if (placeOnly && this.target && this.held && !BLOCKS.type(this.held.state).item) {
@@ -1339,8 +1383,7 @@ export class Play {
         this.openWorkshop(workshop,`${t.x},${t.y},${t.z}`);return;
       }
       if (type === DOOR) {
-        const v = BLOCKS.variant(state), next = DOOR.id + (v < 4 ? v + 4 : v - 4);
-        for (const [x, y, z] of this.doorCells(t.x, t.y, t.z)) this.setBlock(x, y, z, next);
+        this.turnDoor(t.x, t.y, t.z);
         return;
       }
       if (type === CHEST || type === ANCIENT) {
@@ -1432,10 +1475,10 @@ export class Play {
       else {
         const [x, y, z] = this.feet, a = Math.random() * Math.PI * 2;
         const c = this.creatures.add(boss, x + Math.cos(a) * 9, y + boss.summon!.height, z + Math.sin(a) * 9, boss.health);
-        // Summoned on an altar, a boss leaves two treasure bags.
-        c.atAltar = sitesNear(this.seed, Math.floor(x), Math.floor(z), Math.floor(x), Math.floor(z)).some((s) => s.kind === 'altar');
+        // Summoned on an altar, a boss leaves two treasure bags, and neither side walks away.
+        c.altar = this.altarHere();
         if (this.mode === 'survival') this.inventory.useHeld();
-        this.toast(`${boss.summon!.line}${c.atAltar ? ' The altar answers: twice the treasure.' : ''}`, 4);
+        this.toast(`${boss.summon!.line}${c.altar ? ' The altar answers: twice the treasure, and no way out until it ends.' : ''}`, 5);
       }
       return;
     }
@@ -1632,9 +1675,15 @@ export class Play {
       if (t.ny !== 0) return;
       state = LADDER.id + (t.nx === -1 ? 0 : t.nx === 1 ? 1 : t.nz === -1 ? 2 : 3);
     } else if (type.key === 'leaves') state = type.id + ((held.state-type.id)|1);
-    else if (['sign','item_frame'].includes(type.key)) {
+    else if (type.wall) {
       if(t.ny!==0){this.toast('Place this against the side of a wall.',2);return;}
       state=type.id+(t.nx>0?0:t.nx<0?1:t.nz>0?2:3);
+      // Which picture a painting shows depends on where it hangs.
+      if (type.key === 'painting') state += 4 * Math.floor(hash2(this.seed ^ y, x, z) * (type.variants / 4));
+    }
+    else if (type.key === 'chandelier' && (BLOCKS.flags[this.world.get(x, y + 1, z)]! & SOLID) === 0) {
+      this.toast('Hang this from a ceiling.', 2);
+      return;
     }
     else if (type.front) state = type.id + toward;
     else if (type.key.endsWith('_stairs') || type.key === 'chair') state = type.id + facing;

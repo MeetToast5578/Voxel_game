@@ -3,7 +3,7 @@ import { Rivers } from './worldgen/rivers';
 import { ClimateSampler, smoothstep } from './worldgen/climate';
 /** How hard a generated river pushes, as a share of flowing water's push. */
 const RIVER_PUSH = 0.6;
-import { HIT_STOP_S, LOW_HEALTH, SPRINT_SPEED_M_S, ICE_GRIP, DEPTHS_TOP_M, REACH_M, DROP_CAP, NIGHT_BEFORE, AUTOSAVE_S, BLOCK_SIZE_M, CAVE_AIR_C, CHUNK_SIZE, DAY_LENGTH_S, DIFFICULTY, HEAT_REACH_M, HEAT_SOURCES_C, cells, type Difficulty, HORIZON_RECENTER_M, MAX_VIEW_CHUNKS, MIN_VIEW_CHUNKS, SIM_HZ, toCells } from './config';
+import { ARENA_RADIUS_M, HIT_STOP_S, LOW_HEALTH, SPRINT_SPEED_M_S, ICE_GRIP, DEPTHS_TOP_M, REACH_M, DROP_CAP, NIGHT_BEFORE, AUTOSAVE_S, BLOCK_SIZE_M, CAVE_AIR_C, CHUNK_SIZE, DAY_LENGTH_S, DIFFICULTY, HEAT_REACH_M, HEAT_SOURCES_C, cells, type Difficulty, HORIZON_RECENTER_M, MAX_VIEW_CHUNKS, MIN_VIEW_CHUNKS, SIM_HZ, toCells } from './config';
 import { Sounds } from './audio/sounds';
 import { Ambience, musicPlace, type Surroundings } from './audio/ambience';
 import { villageAt } from './worldgen/structures';
@@ -440,7 +440,7 @@ function update(dt: number): void {
   worldSpawn ??= [player.body.x, player.body.y, player.body.z];
   // Physics waits for the ground under the player to load.
   if (!world.isLoaded(Math.floor(player.body.x), Math.floor(player.body.y), Math.floor(player.body.z))) return;
-  const before = { x: player.body.x, z: player.body.z };
+  const before = { x: player.body.x, y: player.body.y, z: player.body.z };
   const active = input.playing && play.screen === 'none' && !play.survival.dead;
   if (play.mode === 'survival') player.flying = false;
   else if (!active) input.consume('fly');
@@ -456,6 +456,7 @@ function update(dt: number): void {
   player.rocket = bonus.rocket;
   player.grip = BLOCKS.typeIndex[world.get(Math.floor(pb.x), Math.floor(pb.y - 0.05), Math.floor(pb.z))] === ICE_TYPE ? ICE_GRIP : 1;
   player.update(dt, active ? input : idleInput, boxAt, waterLevel, climbAt, currentAt, lavaAt);
+  play.holdArena(player, before, boxAt);
   if (active) play.update(dt, input, player);
   if (play.pendingTeleport) {
     const [tx, ty, tz] = play.pendingTeleport;
@@ -487,6 +488,7 @@ function update(dt: number): void {
   play.particles.update(dt, boxAt);
   creatures.update(dt, {
     player: player.body, survival: play.mode === 'survival', day: env.atmosphere.sun[1] > -0.05, hostiles: play.hostileShare, boxAt, waterAt, currentAt,
+    openDoor: play.event === 'red_night' ? (x, y, z) => play.turnDoor(x, y, z) : undefined,
     obstacles: play.boats.list.filter((o) => o !== player.boat).map((o) => o.body),
     playerHolds: play.held ? BLOCKS.type(play.held.state).key : null,
   });
@@ -987,6 +989,7 @@ const loop = new FixedStepLoop(1 / 60, 0.25, timedUpdate, (alpha, frameDt) => {
       if(!world.isLoaded(x,y,z))continue;
       const key=BLOCKS.type(world.get(x,y,z)).key;
       if(key==='campfire'){emitters.push({kind:'fire',x:x+.5,y:y+.6,z:z+.5,size:1});emitters.push({kind:'smoke',x:x+.5,y:y+1.7,z:z+.5,size:.8});}
+      else if(key==='chandelier')for(const [dx,dz] of [[-.38,0],[.38,0],[0,-.38],[0,.38]] as const)emitters.push({kind:'fire',x:x+.5+dx,y:y+.75,z:z+.5+dz,size:.3});
       else if(key==='lit_furnace'||key==='ember_forge')emitters.push({kind:key==='ember_forge'?'sparks':'smoke',x:x+.5,y:y+1.3,z:z+.5,size:.7});
     }
   }
@@ -997,7 +1000,12 @@ const loop = new FixedStepLoop(1 / 60, 0.25, timedUpdate, (alpha, frameDt) => {
   (renderer.uniforms.glowPos!.value as THREE.Vector3).set(wisp?.x ?? 0, wisp?.y ?? 0, wisp?.z ?? 0);
   renderer.uniforms.glowRadius!.value = wisp ? 9 : 0;
   renderer.uniforms.nightVision!.value = play.survival.has('night_vision') ? 1 : 0;
-  effects.update(frameDt,now/1000,[...burning,...emitters,...bolts,...(wisp ? [wisp] : [])]);
+  // The ring of an altar fight: flames standing on the ground all the way round.
+  const arena = play.arena, ring = arena ? Array.from({ length: 64 }, (_, k) => {
+    const a = (k / 64) * Math.PI * 2 + now / 9000, x = arena[0] + Math.cos(a) * toCells(ARENA_RADIUS_M), z = arena[1] + Math.sin(a) * toCells(ARENA_RADIUS_M);
+    return { kind: 'fire' as const, x, y: (world.surfaceAt(Math.floor(x), Math.floor(z)) ?? player.body.y) + 2, z, size: 2 };
+  }) : [];
+  effects.update(frameDt,now/1000,[...ring,...burning,...emitters,...bolts,...(wisp ? [wisp] : [])]);
   decorationMeshes.update(play.decorations,world,renderer.camera,lightAt);
   for (const d of creatures.dying) if (!d.puffed) {
     d.puffed = true;

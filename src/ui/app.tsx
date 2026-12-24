@@ -433,10 +433,10 @@ const CONTROLS = `WASD move · Space jump / swim · Shift dive / crouch / fly do
   the held block; G does the same to clear it; Ctrl+Z undo, Ctrl+Y redo.`;
 
 const CATEGORIES = ['All', 'Tools', 'Armour', 'Building', 'Furniture', 'Potions', 'Items'] as const;
-const FURNITURE = new Set(['crafting_table', 'alchemy_table', 'chair', 'wooden_table', 'candle', 'furnace', 'chest', 'campfire', 'bed', 'trading_post', 'ember_forge', 'beacon', 'sign', 'item_frame', 'lantern', 'torch', 'door', 'ladder']);
+const FURNITURE = new Set(['crafting_table', 'alchemy_table', 'chair', 'wooden_table', 'candle', 'shelf', 'banner', 'painting', 'chandelier', 'furnace', 'chest', 'campfire', 'bed', 'trading_post', 'ember_forge', 'beacon', 'sign', 'item_frame', 'lantern', 'torch', 'door', 'ladder']);
 function category(key: string): (typeof CATEGORIES)[number] {
   const t = BLOCKS.byName(key);
-  return t.tool || ['bow', 'arrow', 'fishing_rod', 'bucket'].includes(key) ? 'Tools' : t.armour ? 'Armour' : t.potion || key === 'glass_bottle' ? 'Potions' : FURNITURE.has(key) ? 'Furniture' : t.item ? 'Items' : 'Building';
+  return t.tool || ['bow', 'arrow', 'fishing_rod', 'bucket'].includes(key) ? 'Tools' : t.armour ? 'Armour' : t.potion || key === 'glass_bottle' ? 'Potions' : FURNITURE.has(key) || key.endsWith('_trophy') ? 'Furniture' : t.item ? 'Items' : 'Building';
 }
 
 /** Terraria-style crafting: what you can make from what you carry, by category; pick one to see it and make it. */
